@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "body_hook"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+ore-plugin-abi = { git = "https://github.com/Grand-PES/ore-plugin-abi.git", branch = "main" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
