@@ -9,7 +9,37 @@ use std::path::PathBuf;
 const INI_FILE: &str = "body_hook.ini";
 const INI_SECTION: &str = "body_hook";
 
-/// Runtime feature toggles matching `PES21_Hook` V2 (`fmdlLoader` + `bsmLoader`).
+/// Configured body mode for shirtless goal celebrations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShirtlessMode {
+    #[default]
+    Naked,
+    Undershirt,
+    Random,
+}
+
+impl ShirtlessMode {
+    /// Parses `"naked"`, `"undershirt"`, or `"random"` (case-insensitive).
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "naked" => Some(Self::Naked),
+            "undershirt" => Some(Self::Undershirt),
+            "random" => Some(Self::Random),
+            _ => None,
+        }
+    }
+
+    /// Canonical lowercase Lua/INI representation.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Naked => "naked",
+            Self::Undershirt => "undershirt",
+            Self::Random => "random",
+        }
+    }
+}
+
+/// Runtime feature toggles matching `PES21_Hook` V2 (`fmdlLoader` + `bsmLoader`) plus shirtless support.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PluginConfig {
     /// Enable per-player/per-team `.fmdl` body part redirection and uniform/nocloth regex rewriting.
@@ -22,6 +52,14 @@ pub struct PluginConfig {
     pub thigh_bsm: bool,
     /// Enable per-player `sourceimages/eye_bsm.ftex` substitution.
     pub head_bsm: bool,
+    /// Enable shirtless celebration unlock, live skin-tone routing, and per-player torso overrides.
+    pub shirtless_celebration: bool,
+    /// Default shirtless celebration mode (`naked`, `undershirt`, or `random`).
+    pub shirtless_mode: ShirtlessMode,
+    /// Preserve Neymar (`40352`) native celebration unless custom files exist in `face/real/40352/`.
+    pub shirtless_neymar_native: bool,
+    /// Opt-in Konami `pants.fmdl` fallback during shirtless celebration (disabled by default to preserve leg tattoos).
+    pub shirtless_konami_shorts: bool,
     /// Log redirected asset paths at INFO level without enabling sider's global debug bitmask.
     pub verbose: bool,
 }
@@ -34,6 +72,10 @@ impl Default for PluginConfig {
             glove_loader: true,
             thigh_bsm: true,
             head_bsm: true,
+            shirtless_celebration: true,
+            shirtless_mode: ShirtlessMode::Naked,
+            shirtless_neymar_native: true,
+            shirtless_konami_shorts: false,
             verbose: false,
         }
     }
@@ -52,35 +94,61 @@ fn parse_bool(val: &str) -> Option<bool> {
 /// Returns `(config, Some(display_path))` when at least one key was found in `[body_hook]`, or
 /// `(PluginConfig::default(), None)` when no `body_hook.ini` keys are present.
 pub fn load_config(cfg_ext: ConfigExtRef<'_>) -> (PluginConfig, Option<PathBuf>) {
+    load_config_at(cfg_ext, INI_FILE)
+}
+
+/// Reloads `body_hook.ini` from an explicit or DLL-adjacent path at runtime (post-init).
+pub fn reload_config(cfg_ext: ConfigExtRef<'_>) -> PluginConfig {
+    if let Some(dir) = cfg_ext.module_dir(crate::ore_plugin_abi_version as *const () as u64) {
+        let abs = PathBuf::from(dir).join(INI_FILE);
+        let abs_str = abs.to_string_lossy().into_owned();
+        return load_config_at(cfg_ext, &abs_str).0;
+    }
+    load_config_at(cfg_ext, INI_FILE).0
+}
+
+fn load_config_at(cfg_ext: ConfigExtRef<'_>, ini_spec: &str) -> (PluginConfig, Option<PathBuf>) {
     let mut cfg = PluginConfig::default();
     let mut any_found = false;
 
-    let mut read_key = |key: &str| -> Option<bool> {
-        let raw = cfg_ext.read_ini_str(INI_FILE, INI_SECTION, key)?;
+    let mut read_raw = |key: &str| -> Option<String> {
+        let raw = cfg_ext.read_ini_str(ini_spec, INI_SECTION, key)?;
         any_found = true;
-        parse_bool(&raw)
+        Some(raw)
     };
 
-    if let Some(v) = read_key("fmdl_loader") {
+    if let Some(v) = read_raw("fmdl_loader").and_then(|s| parse_bool(&s)) {
         cfg.fmdl_loader = v;
     }
-    if let Some(v) = read_key("boots_loader") {
+    if let Some(v) = read_raw("boots_loader").and_then(|s| parse_bool(&s)) {
         cfg.boots_loader = v;
     }
-    if let Some(v) = read_key("glove_loader") {
+    if let Some(v) = read_raw("glove_loader").and_then(|s| parse_bool(&s)) {
         cfg.glove_loader = v;
     }
-    if let Some(v) = read_key("bsm_loader") {
+    if let Some(v) = read_raw("bsm_loader").and_then(|s| parse_bool(&s)) {
         cfg.thigh_bsm = v;
         cfg.head_bsm = v;
     }
-    if let Some(v) = read_key("thigh_bsm") {
+    if let Some(v) = read_raw("thigh_bsm").and_then(|s| parse_bool(&s)) {
         cfg.thigh_bsm = v;
     }
-    if let Some(v) = read_key("head_bsm") {
+    if let Some(v) = read_raw("head_bsm").and_then(|s| parse_bool(&s)) {
         cfg.head_bsm = v;
     }
-    if let Some(v) = read_key("verbose") {
+    if let Some(v) = read_raw("shirtless_celebration").and_then(|s| parse_bool(&s)) {
+        cfg.shirtless_celebration = v;
+    }
+    if let Some(v) = read_raw("shirtless_mode").and_then(|s| ShirtlessMode::parse(&s)) {
+        cfg.shirtless_mode = v;
+    }
+    if let Some(v) = read_raw("shirtless_neymar_native").and_then(|s| parse_bool(&s)) {
+        cfg.shirtless_neymar_native = v;
+    }
+    if let Some(v) = read_raw("shirtless_konami_shorts").and_then(|s| parse_bool(&s)) {
+        cfg.shirtless_konami_shorts = v;
+    }
+    if let Some(v) = read_raw("verbose").and_then(|s| parse_bool(&s)) {
         cfg.verbose = v;
     }
 
@@ -110,6 +178,10 @@ mod tests {
         assert!(cfg.glove_loader);
         assert!(cfg.thigh_bsm);
         assert!(cfg.head_bsm);
+        assert!(cfg.shirtless_celebration);
+        assert_eq!(cfg.shirtless_mode, ShirtlessMode::Naked);
+        assert!(cfg.shirtless_neymar_native);
+        assert!(!cfg.shirtless_konami_shorts);
         assert!(!cfg.verbose);
     }
 
@@ -121,6 +193,10 @@ mod tests {
         mock.set_ini("body_hook.ini", "body_hook", "boots_loader", "off");
         mock.set_ini("body_hook.ini", "body_hook", "bsm_loader", "0");
         mock.set_ini("body_hook.ini", "body_hook", "head_bsm", "yes");
+        mock.set_ini("body_hook.ini", "body_hook", "shirtless_celebration", "1");
+        mock.set_ini("body_hook.ini", "body_hook", "shirtless_mode", "undershirt");
+        mock.set_ini("body_hook.ini", "body_hook", "shirtless_neymar_native", "no");
+        mock.set_ini("body_hook.ini", "body_hook", "shirtless_konami_shorts", "on");
         mock.set_ini("body_hook.ini", "body_hook", "verbose", "true");
 
         let cfg_ext = mock.host_ref().config_v1().expect("ore.config.v1");
@@ -134,6 +210,10 @@ mod tests {
         assert!(cfg.glove_loader);
         assert!(!cfg.thigh_bsm);
         assert!(cfg.head_bsm);
+        assert!(cfg.shirtless_celebration);
+        assert_eq!(cfg.shirtless_mode, ShirtlessMode::Undershirt);
+        assert!(!cfg.shirtless_neymar_native);
+        assert!(cfg.shirtless_konami_shorts);
         assert!(cfg.verbose);
     }
 

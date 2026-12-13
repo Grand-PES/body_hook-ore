@@ -8,6 +8,7 @@ mod config;
 mod game;
 mod hooks;
 mod patterns;
+mod shirtless;
 
 use crate::config::PluginConfig;
 use crate::game::{
@@ -15,7 +16,8 @@ use crate::game::{
     ORIG_HASH_CSTR2, ORIG_SAVE_EDIT_TEAM_ID, ORIG_THIGH_BUILD, clear_host, current_host,
     init_globals, shutdown_caches,
 };
-use crate::patterns::{BsmAddresses, FmdlAddresses, ResolvedAddresses, resolve_all};
+use crate::patterns::{BsmAddresses, FmdlAddresses, ResolvedAddresses, ShirtlessAddresses, resolve_all};
+use crate::shirtless::{init_shirtless, register_lua_api, shutdown_shirtless};
 use core::sync::atomic::AtomicU64;
 use ore_plugin_abi::sdk::{HooksExtRef, HostRef};
 use ore_plugin_abi::{
@@ -26,12 +28,14 @@ use std::sync::Mutex;
 
 struct PluginState {
     handles: Vec<u64>,
+    lua_handles: Vec<u64>,
 }
 
 impl PluginState {
     fn new() -> Self {
         Self {
             handles: Vec::new(),
+            lua_handles: Vec::new(),
         }
     }
 
@@ -66,8 +70,28 @@ impl PluginState {
         Ok(())
     }
 
+    fn install_patch(
+        &mut self,
+        hooks: HooksExtRef<'_>,
+        addr: u64,
+        bytes: &[u8],
+        name: &'static str,
+    ) -> Result<(), &'static str> {
+        // SAFETY: `addr` and `bytes` are verified PES2021/FL27 instruction sequences.
+        let handle = unsafe { hooks.patch_install(addr, bytes) }.ok_or(name)?;
+        self.handles.push(handle);
+        Ok(())
+    }
+
     fn uninstall_all(mut self, host: Option<HostRef<'_>>) {
         if let Some(h) = host {
+            if let Some(lua_ext) = h.lua_v1() {
+                for lh in self.lua_handles.drain(..).rev() {
+                    let _ = lua_ext.unregister(lh);
+                }
+            } else {
+                self.lua_handles.clear();
+            }
             let hooks_opt = h.hooks_v1();
             for handle in self.handles.drain(..).rev() {
                 if let Some(hooks) = hooks_opt {
@@ -78,7 +102,9 @@ impl PluginState {
             }
         } else {
             self.handles.clear();
+            self.lua_handles.clear();
         }
+        shutdown_shirtless(host);
         shutdown_caches();
     }
 }
@@ -129,24 +155,27 @@ unsafe fn init_plugin_inner(host_ptr: *const OreHostApi) -> u8 {
     let (cfg, cfg_path) = config::load_config(cfg_ext);
     if let Some(path) = &cfg_path {
         host.log_info(&format!(
-            "body_hook: loaded config `{}` (fmdl={}, boots={}, glove={}, thigh_bsm={}, head_bsm={}, verbose={})",
+            "body_hook: loaded config `{}` (fmdl={}, boots={}, glove={}, thigh_bsm={}, head_bsm={}, shirtless={}, mode={}, verbose={})",
             path.display(),
             cfg.fmdl_loader,
             cfg.boots_loader,
             cfg.glove_loader,
             cfg.thigh_bsm,
             cfg.head_bsm,
+            cfg.shirtless_celebration,
+            cfg.shirtless_mode.as_str(),
             cfg.verbose,
         ));
     } else {
         host.log_info(
-            "body_hook: no body_hook.ini found; using defaults (fmdl=true, boots=true, glove=true, thigh_bsm=true, head_bsm=true, verbose=false)",
+            "body_hook: no body_hook.ini found; using defaults (fmdl=true, boots=true, glove=true, thigh_bsm=true, head_bsm=true, shirtless=true, mode=naked, verbose=false)",
         );
     }
 
-    if !cfg.fmdl_loader && !cfg.thigh_bsm && !cfg.head_bsm {
+    if !cfg.fmdl_loader && !cfg.thigh_bsm && !cfg.head_bsm && !cfg.shirtless_celebration {
         host.log_info("body_hook: all features disabled in config; standby mode");
         init_globals(host_ptr, ResolvedAddresses::default(), cfg.verbose);
+        init_shirtless(host, &cfg, None);
         if let Ok(mut guard) = PLUGIN_STATE.lock() {
             *guard = Some(PluginState::new());
         }
@@ -169,9 +198,13 @@ unsafe fn init_plugin_inner(host_ptr: *const OreHostApi) -> u8 {
     };
 
     init_globals(host_ptr, resolved, cfg.verbose);
+    init_shirtless(host, &cfg, resolved.shirtless);
 
     match install_all(host, hooks_ext, &cfg, &resolved) {
-        Ok(state) => {
+        Ok(mut state) => {
+            if resolved.shirtless.is_some() {
+                state.lua_handles = register_lua_api(host);
+            }
             let total = state.handles.len();
             if let Ok(mut guard) = PLUGIN_STATE.lock() {
                 *guard = Some(state);
@@ -182,6 +215,7 @@ unsafe fn init_plugin_inner(host_ptr: *const OreHostApi) -> u8 {
             1
         }
         Err(err) => {
+            shutdown_shirtless(Some(host));
             clear_host();
             host.log_error(&format!(
                 "body_hook: hook installation failed at `{err}`; rolled back"
@@ -277,6 +311,90 @@ fn install_inner(
     if let Some(bsm) = resolved.bsm {
         install_bsm(hooks_ext, &bsm, state)?;
     }
+
+    if let Some(shirtless) = resolved.shirtless {
+        install_shirtless(hooks_ext, &shirtless, state)?;
+    }
+
+    Ok(())
+}
+
+fn install_shirtless(
+    hooks_ext: HooksExtRef<'_>,
+    s: &ShirtlessAddresses,
+    state: &mut PluginState,
+) -> Result<(), &'static str> {
+    // Unlock R3 trigger and preserve yellow-card booking while allowing already-booked scorers.
+    state.install_patch(hooks_ext, s.status_jump, &[0x90, 0x90], "shirtless_status_jump")?;
+    let cmp_eax_eax = &[0x39, 0xC0, 0x90, 0x90, 0x90];
+    state.install_patch(hooks_ext, s.id_cmp_0, cmp_eax_eax, "shirtless_id_cmp_0")?;
+    state.install_patch(hooks_ext, s.id_cmp_1, cmp_eax_eax, "shirtless_id_cmp_1")?;
+    state.install_patch(hooks_ext, s.id_cmp_2, cmp_eax_eax, "shirtless_id_cmp_2")?;
+    state.install_patch(hooks_ext, s.id_cmp_3, cmp_eax_eax, "shirtless_id_cmp_3")?;
+    state.install_patch(hooks_ext, s.id_cmp_4, cmp_eax_eax, "shirtless_id_cmp_4")?;
+    state.install_patch(
+        hooks_ext,
+        s.booking_guard,
+        &[0x44, 0x89, 0xE1, 0x90],
+        "shirtless_booking_guard",
+    )?;
+
+    state.install_mid(
+        hooks_ext,
+        s.capture_1,
+        hooks::mid_shirtless_capture,
+        ORE_MIDHOOK_NONE,
+        "shirtless_capture_1",
+    )?;
+    state.install_mid(
+        hooks_ext,
+        s.capture_2,
+        hooks::mid_shirtless_capture,
+        ORE_MIDHOOK_NONE,
+        "shirtless_capture_2",
+    )?;
+    state.install_mid(
+        hooks_ext,
+        s.apply_slots,
+        hooks::mid_shirtless_apply_slots,
+        ORE_MIDHOOK_NONE,
+        "shirtless_apply_slots",
+    )?;
+    state.install_mid(
+        hooks_ext,
+        s.part_dispatch,
+        hooks::mid_shirtless_part_dispatch,
+        ORE_MIDHOOK_SKIP_STOLEN,
+        "shirtless_part_dispatch",
+    )?;
+    state.install_mid(
+        hooks_ext,
+        s.arm_material_tone,
+        hooks::mid_shirtless_material_tone,
+        ORE_MIDHOOK_NONE,
+        "shirtless_arm_material_tone",
+    )?;
+    state.install_mid(
+        hooks_ext,
+        s.torso_material_tone,
+        hooks::mid_shirtless_material_tone,
+        ORE_MIDHOOK_NONE,
+        "shirtless_torso_material_tone",
+    )?;
+    state.install_mid(
+        hooks_ext,
+        s.torso_bsm_bind,
+        hooks::mid_shirtless_torso_bsm_bind,
+        ORE_MIDHOOK_NONE,
+        "shirtless_torso_bsm_bind",
+    )?;
+    state.install_mid(
+        hooks_ext,
+        s.konami_shorts,
+        hooks::mid_shirtless_konami_shorts,
+        ORE_MIDHOOK_SKIP_STOLEN,
+        "shirtless_konami_shorts",
+    )?;
 
     Ok(())
 }
@@ -446,10 +564,7 @@ mod tests {
     use core::ffi::c_void;
     use ore_plugin_abi::OreMidContext;
     use ore_plugin_abi::test_support::MockHost;
-    use std::sync::Mutex;
     use std::sync::atomic::Ordering;
-
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn empty_mid_context() -> OreMidContext {
         OreMidContext {
@@ -485,12 +600,13 @@ mod tests {
 
     #[test]
     fn init_disabled_via_ini_and_shutdown_cleanly() {
-        let _guard = TEST_LOCK.lock().expect("test lock");
+        let _guard = crate::game::TEST_HOST_LOCK.lock().expect("test lock");
 
         let mut mock = MockHost::new("Z:\\decoy_sider_dir");
         mock.set_plugin_dir(r"D:\Mods\body_hook");
         mock.set_ini("body_hook.ini", "body_hook", "fmdl_loader", "0");
         mock.set_ini("body_hook.ini", "body_hook", "bsm_loader", "0");
+        mock.set_ini("body_hook.ini", "body_hook", "shirtless_celebration", "0");
         // SAFETY: `mock.as_ptr()` is valid for the duration of this test.
         assert_eq!(unsafe { ore_plugin_init(mock.as_ptr()) }, 1);
         assert!(
@@ -505,7 +621,7 @@ mod tests {
 
     #[test]
     fn init_requires_hooks_v1_when_features_enabled() {
-        let _guard = TEST_LOCK.lock().expect("test lock");
+        let _guard = crate::game::TEST_HOST_LOCK.lock().expect("test lock");
         let mock = MockHost::new("Z:\\nonexistent_body_hook_test");
         // `MockHost` does not expose live process `ore.hooks.v1` detours, so init refuses cleanly.
         // SAFETY: `mock.as_ptr()` is valid for this test.
@@ -519,7 +635,7 @@ mod tests {
 
     #[test]
     fn mid_callbacks_update_edit_mode_and_head_slot() {
-        let _guard = TEST_LOCK.lock().expect("test lock");
+        let _guard = crate::game::TEST_HOST_LOCK.lock().expect("test lock");
         game::EDIT_MODE.store(false, Ordering::Release);
 
         let mut ctx = empty_mid_context();

@@ -337,6 +337,134 @@ pub const PAT_HEAD_BSM_HK: PatternSpec = pat!(
     0
 );
 
+// ---------------------------------------------------------------------------
+// Shirtless celebration & CriFsBinder patterns (verified on Steam & FL27)
+// ---------------------------------------------------------------------------
+
+pub const PAT_SHIRTLESS_STATUS_ID0_BOOKING: PatternSpec = pat!(
+    "shirtless_status_id0_booking",
+    &[
+        0x41, 0xBC, 0x01, 0x00, 0x00, 0x00, 0x84, 0xDB, 0x75, 0x1F, 0x3D, 0xA0, 0x9D, 0x00, 0x00,
+        0x75, 0x18, 0x8B, 0xD7, 0x49, 0x8B, 0xCD, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x32, 0xC9, 0x84,
+        0xC0, 0x0F, 0xB6, 0xC9, 0x41, 0x0F, 0x44, 0xCC, 0x88, 0x4D, 0xC3,
+    ],
+    b"xxxxxxxxxxxxxxxxxxxxxxx????xxxxxxxxxxxxxx",
+    0
+);
+
+pub const PAT_SHIRTLESS_ID_CMP_1_2: PatternSpec = pat!(
+    "shirtless_id_cmp_1_2",
+    &[
+        0x48, 0x8B, 0xCF, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x3D, 0xA0, 0x9D, 0x00, 0x00, 0x74, 0x00,
+        0xBA, 0x03, 0x00, 0x00, 0x00,
+    ],
+    b"xxxx????xxxxxx?xxxxx",
+    0
+);
+
+pub const PAT_SHIRTLESS_ID_CMP_3: PatternSpec = pat!(
+    "shirtless_id_cmp_3",
+    &[
+        0x48, 0x8B, 0xCE, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x3D, 0xA0, 0x9D, 0x00, 0x00, 0x0F, 0x84,
+        0x00, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xCE, 0xE8, 0x00, 0x00, 0x00, 0x00,
+    ],
+    b"xxxx????xxxxxxx????xxxx????",
+    0
+);
+
+pub const PAT_SHIRTLESS_ID_CMP_4: PatternSpec = pat!(
+    "shirtless_id_cmp_4",
+    &[
+        0xBB, 0x07, 0x00, 0x00, 0x00, 0x25, 0xFF, 0xFF, 0x0F, 0x80, 0xC6, 0x44, 0x24, 0x30, 0x00,
+        0x3D, 0xA0, 0x9D, 0x00, 0x00, 0xC6, 0x44, 0x24, 0x28, 0x01, 0x8D, 0x51, 0x14,
+    ],
+    b"xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    0
+);
+
+pub const PAT_SHIRTLESS_CAPTURE_1_2: PatternSpec = pat!(
+    "shirtless_capture_1_2",
+    &[
+        0xC7, 0x43, 0x0C, 0xA0, 0x9D, 0x00, 0x00, 0xEB, 0x0A, 0xC7, 0x43, 0x0C, 0xA0, 0x9D, 0x00,
+        0x00, 0x45, 0x8B, 0xEF,
+    ],
+    b"xxxxxxxxxxxxxxxxxxx",
+    0
+);
+
+pub const PAT_SHIRTLESS_APPLY_SLOTS: PatternSpec = pat!(
+    "shirtless_apply_slots",
+    &[
+        0x49, 0x8B, 0xD7, 0x48, 0x8D, 0x4D, 0xA0, 0xE8, 0x00, 0x00, 0x00, 0x00, 0xE8, 0x00, 0x00,
+        0x00, 0x00, 0x48, 0x85, 0xC0, 0x74, 0x1B,
+    ],
+    b"xxxxxxxx????x????xxxxx",
+    0
+);
+
+pub const PAT_SHIRTLESS_MODEL_TEX_TABLES: PatternSpec = pat!(
+    "shirtless_model_tex_tables",
+    &[
+        0x49, 0x8D, 0x5E, 0x48, 0x4C, 0x8D, 0x2D, 0x00, 0x00, 0x00, 0x00, 0x4D, 0x2B, 0xEE, 0x4C,
+        0x8D, 0x25, 0x00, 0x00, 0x00, 0x00, 0x4D, 0x2B, 0xE6,
+    ],
+    b"xxxxxxx????xxxxxx????xxx",
+    0
+);
+
+pub const PAT_SHIRTLESS_PART_DISPATCH: PatternSpec = pat!(
+    "shirtless_part_dispatch",
+    &[
+        0x48, 0x8B, 0x1F, 0x83, 0xFE, 0x09, 0x0F, 0x85, 0x00, 0x00, 0x00, 0x00, 0x4C, 0x89, 0x64,
+        0x24, 0x38,
+    ],
+    b"xxxxxxxx????xxxxx",
+    0
+);
+
+pub const PAT_SHIRTLESS_ARM_MATERIAL: PatternSpec = pat!(
+    "shirtless_arm_material",
+    &[
+        0x81, 0xFB, 0x46, 0x85, 0x94, 0x57, 0x75, 0x31, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x48, 0x8B,
+        0xC8, 0x45, 0x8B, 0xC6, 0x48, 0x8D, 0x55, 0x00, 0xE8, 0x00, 0x00, 0x00, 0x00,
+    ],
+    b"xxxxxxxxx????xxxxxxxxxxx????",
+    0
+);
+
+pub const PAT_SHIRTLESS_TORSO_MATERIAL: PatternSpec = pat!(
+    "shirtless_torso_material",
+    &[
+        0x81, 0xFB, 0x46, 0x0C, 0xBE, 0xB5, 0x75, 0x2F, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x48, 0x8B,
+        0xC8, 0x45, 0x8B, 0xC6, 0x48, 0x8D, 0x55, 0x10, 0xE8, 0x00, 0x00, 0x00, 0x00,
+    ],
+    b"xxxxxxxxx????xxxxxxxxxxx????",
+    0
+);
+
+pub const PAT_SHIRTLESS_KONAMI_SHORTS: PatternSpec = pat!(
+    "shirtless_konami_shorts",
+    &[
+        0x89, 0x85, 0xF0, 0x00, 0x00, 0x00, 0x45, 0x8B, 0xC7, 0x48, 0x8D, 0x15, 0x00, 0x00, 0x00,
+        0x00, 0x48, 0x8D, 0x4D, 0xA0, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x90, 0x48, 0x8B, 0x00, 0x48,
+        0x8B, 0x10,
+    ],
+    b"xxxxxxxxxxxx????xxxxx????xxxxxxx",
+    0
+);
+
+pub const PAT_CRI_BINDER_HELPER: PatternSpec = pat!(
+    "cri_binder_helper",
+    &[
+        0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x48,
+        0x85, 0xC0, 0x75, 0x06, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3, 0x48, 0x83, 0x7B, 0x28, 0x10,
+        0x48, 0x8D, 0x53, 0x10, 0x72, 0x03, 0x48, 0x8B, 0x12, 0x4C, 0x8D, 0x4C, 0x24, 0x38, 0x45,
+        0x33, 0xC0, 0x48, 0x8B, 0xC8, 0xE8, 0x00, 0x00, 0x00, 0x00,
+    ],
+    b"xxxxxxxxxx????xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx????",
+    0
+);
+
 /// Compile-time check ensuring every pattern slice matches its mask length.
 pub const ALL_SPECS: &[&PatternSpec] = &[
     &PAT_MAKE_FILE_PATH,
@@ -370,6 +498,18 @@ pub const ALL_SPECS: &[&PatternSpec] = &[
     &PAT_THIGH_BSM_HK,
     &PAT_THIGH_BSM_ORIG_CALL,
     &PAT_HEAD_BSM_HK,
+    &PAT_SHIRTLESS_STATUS_ID0_BOOKING,
+    &PAT_SHIRTLESS_ID_CMP_1_2,
+    &PAT_SHIRTLESS_ID_CMP_3,
+    &PAT_SHIRTLESS_ID_CMP_4,
+    &PAT_SHIRTLESS_CAPTURE_1_2,
+    &PAT_SHIRTLESS_APPLY_SLOTS,
+    &PAT_SHIRTLESS_MODEL_TEX_TABLES,
+    &PAT_SHIRTLESS_PART_DISPATCH,
+    &PAT_SHIRTLESS_ARM_MATERIAL,
+    &PAT_SHIRTLESS_TORSO_MATERIAL,
+    &PAT_SHIRTLESS_KONAMI_SHORTS,
+    &PAT_CRI_BINDER_HELPER,
 ];
 
 const _: () = {
@@ -420,6 +560,37 @@ pub struct BsmAddresses {
     pub head_bsm_hk: Option<u64>,
 }
 
+/// Resolved shirtless celebration hooks, patch sites, global asset pointer slots, and CPK helper.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShirtlessAddresses {
+    pub status_jump: u64,
+    pub id_cmp_0: u64,
+    pub id_cmp_1: u64,
+    pub id_cmp_2: u64,
+    pub id_cmp_3: u64,
+    pub id_cmp_4: u64,
+    pub booking_guard: u64,
+    pub capture_1: u64,
+    pub capture_2: u64,
+    pub apply_slots: u64,
+    pub model_slot_11: u64,
+    pub tex_slot_11: u64,
+    pub naked_hand_l_slot: u64,
+    pub naked_hand_r_slot: u64,
+    pub part_dispatch: u64,
+    pub part_dispatch_special_target: u64,
+    pub part_dispatch_normal_target: u64,
+    pub arm_material_tone: u64,
+    pub torso_material_tone: u64,
+    pub torso_bsm_bind: u64,
+    pub konami_shorts: u64,
+    pub native_pants_path: u64,
+    pub fn_load_tex_resource: u64,
+    pub fn_release_resource: Option<u64>,
+    pub fn_get_cri_binder: Option<u64>,
+    pub fn_cri_binder_find: Option<u64>,
+}
+
 /// Complete set of resolved virtual addresses needed by enabled plugin features.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ResolvedAddresses {
@@ -433,6 +604,7 @@ pub struct ResolvedAddresses {
     pub thigh_build: Option<u64>,
     pub fmdl: Option<FmdlAddresses>,
     pub bsm: Option<BsmAddresses>,
+    pub shirtless: Option<ShirtlessAddresses>,
 }
 
 /// Scans executable image sections (preferring `"ore.scan.v1"` uniqueness diagnostics) and
@@ -497,6 +669,20 @@ pub fn resolve_all(
         None
     };
 
+    let shirtless = if cfg.shirtless_celebration {
+        match resolve_shirtless(host, fmdl.as_ref(), bsm.as_ref()) {
+            Ok(s) => Some(s),
+            Err(name) => {
+                host.log_warn(&format!(
+                    "body_hook: optional pattern `{name}` not found or invalid; shirtless_celebration disabled"
+                ));
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     Ok(ResolvedAddresses {
         fn_make_file_path,
         fn_file_exists,
@@ -508,6 +694,7 @@ pub fn resolve_all(
         thigh_build,
         fmdl,
         bsm,
+        shirtless,
     })
 }
 
@@ -643,6 +830,157 @@ fn resolve_bsm(host: HostRef<'_>, cfg: &PluginConfig) -> Result<BsmAddresses, &'
     })
 }
 
+fn scan_id_cmp_pair(host: HostRef<'_>) -> Result<(u64, u64), &'static str> {
+    let spec = &PAT_SHIRTLESS_ID_CMP_1_2;
+    let scan = host.scan_v1().ok_or(spec.name)?;
+    let hit1 = scan
+        .pattern_scan_next(spec.bytes, Some(spec.mask), 0)
+        .ok_or(spec.name)?;
+    let hit2 = scan
+        .pattern_scan_next(spec.bytes, Some(spec.mask), hit1)
+        .ok_or(spec.name)?;
+    if scan
+        .pattern_scan_next(spec.bytes, Some(spec.mask), hit2)
+        .is_some()
+        || hit2.saturating_sub(hit1) >= 0x200
+    {
+        return Err(spec.name);
+    }
+    Ok((hit1 + 8, hit2 + 8))
+}
+
+fn resolve_rip_lea(
+    host: HostRef<'_>,
+    insn_addr: u64,
+    opcode_prefix: &[u8; 3],
+) -> Option<u64> {
+    let mut prefix = [0u8; 3];
+    if !host.read_bytes(insn_addr, &mut prefix) || &prefix != opcode_prefix {
+        return None;
+    }
+    host.resolve_rel32_target(insn_addr, 3, 7)
+}
+
+fn resolve_shirtless(
+    host: HostRef<'_>,
+    fmdl: Option<&FmdlAddresses>,
+    bsm: Option<&BsmAddresses>,
+) -> Result<ShirtlessAddresses, &'static str> {
+    let status_base = scan_spec(host, &PAT_SHIRTLESS_STATUS_ID0_BOOKING)?;
+    let status_jump = status_base + 8;
+    let id_cmp_0 = status_base + 10;
+    let booking_guard = status_base + 34;
+
+    let (id_cmp_1, id_cmp_2) = scan_id_cmp_pair(host)?;
+    let id_cmp_3 = scan_spec(host, &PAT_SHIRTLESS_ID_CMP_3)? + 8;
+    let id_cmp_4 = scan_spec(host, &PAT_SHIRTLESS_ID_CMP_4)? + 15;
+
+    let capture_base = scan_spec(host, &PAT_SHIRTLESS_CAPTURE_1_2)?;
+    let capture_1 = capture_base;
+    let capture_2 = capture_base + 9;
+
+    let apply_base = scan_spec(host, &PAT_SHIRTLESS_APPLY_SLOTS)?;
+    let apply_slots = apply_base + 0x36;
+    let mut apply_probe = [0u8; 7];
+    if !host.read_bytes(apply_slots, &mut apply_probe)
+        || apply_probe != [0x48, 0x89, 0x83, 0xC0, 0x00, 0x00, 0x00]
+    {
+        return Err("shirtless_apply_slots");
+    }
+
+    let tables_base = scan_spec(host, &PAT_SHIRTLESS_MODEL_TEX_TABLES)?;
+    let tex_table_base =
+        resolve_rip_lea(host, tables_base + 4, &[0x4C, 0x8D, 0x2D]).ok_or("shirtless_tex_table")?;
+    let model_table_base = resolve_rip_lea(host, tables_base + 14, &[0x4C, 0x8D, 0x25])
+        .ok_or("shirtless_model_table")?;
+    let tex_slot_11 = tex_table_base + 11 * 8;
+    let model_slot_11 = model_table_base + 11 * 8;
+
+    let hand_cap = match fmdl {
+        Some(f) => f.hand_cap,
+        None => scan_spec(host, &PAT_FMDL_HAND_CAP)?,
+    };
+    let naked_hand_l_slot =
+        resolve_rip_lea(host, hand_cap - 0x07, &[0x48, 0x8D, 0x05]).ok_or("naked_hand_l_slot")?;
+    let _torso_hand_l_slot =
+        resolve_rip_lea(host, hand_cap - 0x11, &[0x4C, 0x8D, 0x25]).ok_or("torso_hand_l_slot")?;
+    let naked_hand_r_slot = naked_hand_l_slot + 8;
+
+    let part_base = scan_spec(host, &PAT_SHIRTLESS_PART_DISPATCH)?;
+    let part_dispatch = part_base + 3;
+    let part_dispatch_special_target = part_base + 12;
+    let part_dispatch_normal_target = host
+        .resolve_rel32_target(part_base + 6, 2, 6)
+        .ok_or("shirtless_part_dispatch")?;
+
+    let arm_base = scan_spec(host, &PAT_SHIRTLESS_ARM_MATERIAL)?;
+    let arm_material_tone = arm_base + 19;
+
+    let torso_base = scan_spec(host, &PAT_SHIRTLESS_TORSO_MATERIAL)?;
+    let torso_material_tone = torso_base + 19;
+    let torso_bsm_bind = torso_base + 60;
+    let mut torso_bind_probe = [0u8; 6];
+    if !host.read_bytes(torso_bsm_bind, &mut torso_bind_probe)
+        || torso_bind_probe != [0x41, 0xB8, 0x61, 0x1B, 0xE8, 0x7B]
+    {
+        return Err("shirtless_torso_bsm_bind");
+    }
+
+    let konami_base = scan_spec(host, &PAT_SHIRTLESS_KONAMI_SHORTS)?;
+    let konami_shorts = konami_base + 9;
+    let native_pants_path =
+        resolve_rip_lea(host, konami_shorts, &[0x48, 0x8D, 0x15]).ok_or("shirtless_konami_shorts")?;
+
+    let fn_load_tex_resource = match bsm {
+        Some(b) => b.fn_load_tex_resource,
+        None => resolve_call_target(host, &PAT_LOAD_TEX_RESOURCE)?,
+    };
+    let fn_release_resource = match bsm.and_then(|b| b.fn_release_resource) {
+        Some(r) => Some(r),
+        None => scan_spec(host, &PAT_RELEASE_RESOURCE).ok(),
+    };
+
+    let (fn_get_cri_binder, fn_cri_binder_find) = match scan_spec(host, &PAT_CRI_BINDER_HELPER) {
+        Ok(addr) => (
+            host.resolve_call_target(addr + 9),
+            host.resolve_call_target(addr + 50),
+        ),
+        Err(_) => {
+            host.log_warn("body_hook: optional CriFsBinder helper not found; CPK body.ini fallback disabled");
+            (None, None)
+        }
+    };
+
+    Ok(ShirtlessAddresses {
+        status_jump,
+        id_cmp_0,
+        id_cmp_1,
+        id_cmp_2,
+        id_cmp_3,
+        id_cmp_4,
+        booking_guard,
+        capture_1,
+        capture_2,
+        apply_slots,
+        model_slot_11,
+        tex_slot_11,
+        naked_hand_l_slot,
+        naked_hand_r_slot,
+        part_dispatch,
+        part_dispatch_special_target,
+        part_dispatch_normal_target,
+        arm_material_tone,
+        torso_material_tone,
+        torso_bsm_bind,
+        konami_shorts,
+        native_pants_path,
+        fn_load_tex_resource,
+        fn_release_resource,
+        fn_get_cri_binder,
+        fn_cri_binder_find,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -743,5 +1081,105 @@ mod tests {
             "unexpected warnings: {:?}",
             mock.logs()
         );
+    }
+
+    #[test]
+    fn shirtless_patterns_and_rip_tables_resolve_from_mock() {
+        let base = 0x0001_4000_0000u64;
+        let mut img = vec![0xCCu8; 0x4000];
+
+        // 1. status/id0/booking at +0x0100
+        img[0x0100..0x0100 + PAT_SHIRTLESS_STATUS_ID0_BOOKING.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_STATUS_ID0_BOOKING.bytes);
+        // 2. id_cmp_1_2 pair at +0x0200 and +0x0260
+        img[0x0200..0x0200 + PAT_SHIRTLESS_ID_CMP_1_2.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_ID_CMP_1_2.bytes);
+        img[0x0260..0x0260 + PAT_SHIRTLESS_ID_CMP_1_2.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_ID_CMP_1_2.bytes);
+        // 3. id_cmp_3 at +0x0300
+        img[0x0300..0x0300 + PAT_SHIRTLESS_ID_CMP_3.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_ID_CMP_3.bytes);
+        // 4. id_cmp_4 at +0x0400
+        img[0x0400..0x0400 + PAT_SHIRTLESS_ID_CMP_4.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_ID_CMP_4.bytes);
+        // 5. capture_1_2 at +0x0500
+        img[0x0500..0x0500 + PAT_SHIRTLESS_CAPTURE_1_2.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_CAPTURE_1_2.bytes);
+        // 6. apply_slots at +0x0600, plus +0x36 = MOV [RBX+0xC0], RAX
+        img[0x0600..0x0600 + PAT_SHIRTLESS_APPLY_SLOTS.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_APPLY_SLOTS.bytes);
+        img[0x0636..0x0636 + 7].copy_from_slice(&[0x48, 0x89, 0x83, 0xC0, 0x00, 0x00, 0x00]);
+        // 7. model_tex_tables at +0x0700:
+        //    TEX_TABLE at +0x2000 (disp from +0x070B => 0x2000 - 0x070B = 0x18F5)
+        //    MODEL_TABLE at +0x2100 (disp from +0x0715 => 0x2100 - 0x0715 = 0x19EB)
+        img[0x0700..0x0700 + PAT_SHIRTLESS_MODEL_TEX_TABLES.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_MODEL_TEX_TABLES.bytes);
+        img[0x0707..0x070B].copy_from_slice(&(0x18F5_i32).to_le_bytes());
+        img[0x0711..0x0715].copy_from_slice(&(0x19EB_i32).to_le_bytes());
+        // 8. hand_cap at +0x0820 with TORSO_HAND_L_SLOT at +0x2200 (at +0x080F) and NAKED_HAND_L_SLOT at +0x2220 (at +0x0819)
+        img[0x080F..0x0812].copy_from_slice(&[0x4C, 0x8D, 0x25]);
+        img[0x0812..0x0816].copy_from_slice(&((0x2200i32) - 0x0816).to_le_bytes());
+        img[0x0819..0x081C].copy_from_slice(&[0x48, 0x8D, 0x05]);
+        img[0x081C..0x0820].copy_from_slice(&((0x2220i32) - 0x0820).to_le_bytes());
+        img[0x0820..0x0820 + PAT_FMDL_HAND_CAP.bytes.len()]
+            .copy_from_slice(PAT_FMDL_HAND_CAP.bytes);
+        // 9. part_dispatch at +0x0900 (JNZ rel32 = +0xAF from +0x090C => +0x09BB)
+        img[0x0900..0x0900 + PAT_SHIRTLESS_PART_DISPATCH.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_PART_DISPATCH.bytes);
+        img[0x0908..0x090C].copy_from_slice(&(0xAF_i32).to_le_bytes());
+        // 10. arm_material at +0x0A00
+        img[0x0A00..0x0A00 + PAT_SHIRTLESS_ARM_MATERIAL.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_ARM_MATERIAL.bytes);
+        // 11. torso_material at +0x0B00 + torso_bsm_bind at +0x0B3C (+60)
+        img[0x0B00..0x0B00 + PAT_SHIRTLESS_TORSO_MATERIAL.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_TORSO_MATERIAL.bytes);
+        img[0x0B3C..0x0B42].copy_from_slice(&[0x41, 0xB8, 0x61, 0x1B, 0xE8, 0x7B]);
+        // 12. konami_shorts at +0x0C00 (LEA RDX at +0x0C09 pointing to +0x2300)
+        img[0x0C00..0x0C00 + PAT_SHIRTLESS_KONAMI_SHORTS.bytes.len()]
+            .copy_from_slice(PAT_SHIRTLESS_KONAMI_SHORTS.bytes);
+        img[0x0C0C..0x0C10].copy_from_slice(&((0x2300i32) - 0x0C10).to_le_bytes());
+        // 13. cri_binder_helper at +0x0D00 (calls at +0x0D09 -> +0x1500, +0x0D32 -> +0x1600)
+        img[0x0D00..0x0D00 + PAT_CRI_BINDER_HELPER.bytes.len()]
+            .copy_from_slice(PAT_CRI_BINDER_HELPER.bytes);
+        img[0x0D0A..0x0D0E].copy_from_slice(&((0x1500i32) - 0x0D0E).to_le_bytes());
+        img[0x0D33..0x0D37].copy_from_slice(&((0x1600i32) - 0x0D37).to_le_bytes());
+        // 14. PAT_LOAD_TEX_RESOURCE at +0x0E00 (call at +0x0E17 -> +0x1700)
+        img[0x0E00..0x0E00 + PAT_LOAD_TEX_RESOURCE.bytes.len()]
+            .copy_from_slice(PAT_LOAD_TEX_RESOURCE.bytes);
+        img[0x0E18..0x0E1C].copy_from_slice(&((0x1700i32) - 0x0E1C).to_le_bytes());
+        // 15. PAT_RELEASE_RESOURCE at +0x0F00
+        img[0x0F00..0x0F00 + PAT_RELEASE_RESOURCE.bytes.len()]
+            .copy_from_slice(PAT_RELEASE_RESOURCE.bytes);
+
+        let mut mock = MockHost::new("");
+        mock.add_region(base, &img);
+        let host = mock.host_ref();
+        let res = resolve_shirtless(host, None, None).expect("resolve_shirtless");
+        assert_eq!(res.status_jump, base + 0x0108);
+        assert_eq!(res.id_cmp_0, base + 0x010A);
+        assert_eq!(res.booking_guard, base + 0x0122);
+        assert_eq!(res.id_cmp_1, base + 0x0208);
+        assert_eq!(res.id_cmp_2, base + 0x0268);
+        assert_eq!(res.id_cmp_3, base + 0x0308);
+        assert_eq!(res.id_cmp_4, base + 0x040F);
+        assert_eq!(res.capture_1, base + 0x0500);
+        assert_eq!(res.capture_2, base + 0x0509);
+        assert_eq!(res.apply_slots, base + 0x0636);
+        assert_eq!(res.tex_slot_11, base + 0x2000 + 11 * 8);
+        assert_eq!(res.model_slot_11, base + 0x2100 + 11 * 8);
+        assert_eq!(res.naked_hand_l_slot, base + 0x2220);
+        assert_eq!(res.naked_hand_r_slot, base + 0x2228);
+        assert_eq!(res.part_dispatch, base + 0x0903);
+        assert_eq!(res.part_dispatch_special_target, base + 0x090C);
+        assert_eq!(res.part_dispatch_normal_target, base + 0x09BB);
+        assert_eq!(res.arm_material_tone, base + 0x0A13);
+        assert_eq!(res.torso_material_tone, base + 0x0B13);
+        assert_eq!(res.torso_bsm_bind, base + 0x0B3C);
+        assert_eq!(res.konami_shorts, base + 0x0C09);
+        assert_eq!(res.native_pants_path, base + 0x2300);
+        assert_eq!(res.fn_load_tex_resource, base + 0x1700);
+        assert_eq!(res.fn_release_resource, Some(base + 0x0F00));
+        assert_eq!(res.fn_get_cri_binder, Some(base + 0x1500));
+        assert_eq!(res.fn_cri_binder_find, Some(base + 0x1600));
     }
 }

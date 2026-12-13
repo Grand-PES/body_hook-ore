@@ -727,6 +727,72 @@ pub unsafe extern "C" fn mid_head_bsm(ctx: *mut OreMidContext, _user: *mut c_voi
     });
 }
 
+// ---------------------------------------------------------------------------
+// Shirtless Celebration `OreMidContext` Entry Points
+// ---------------------------------------------------------------------------
+
+/// # Safety
+/// `ctx` must point to a valid [`OreMidContext`] prepared by the host mid-hook dispatcher.
+pub unsafe extern "C" fn mid_shirtless_capture(ctx: *mut OreMidContext, _user: *mut c_void) {
+    guard_hook("mid_shirtless_capture", (), || {
+        // SAFETY: host mid-hook dispatcher supplies a valid `&mut OreMidContext`.
+        let c = unsafe { &mut *ctx };
+        crate::shirtless::handle_capture(c);
+    });
+}
+
+/// # Safety
+/// `ctx` must point to a valid [`OreMidContext`] prepared by the host mid-hook dispatcher.
+pub unsafe extern "C" fn mid_shirtless_apply_slots(ctx: *mut OreMidContext, _user: *mut c_void) {
+    guard_hook("mid_shirtless_apply_slots", (), || {
+        // SAFETY: host mid-hook dispatcher supplies a valid `&OreMidContext`.
+        let c = unsafe { &*ctx };
+        crate::shirtless::handle_apply_slots(c);
+    });
+}
+
+/// # Safety
+/// `ctx` must point to a valid [`OreMidContext`] prepared by the host mid-hook dispatcher;
+/// must be installed with `ORE_MIDHOOK_SKIP_STOLEN`.
+pub unsafe extern "C" fn mid_shirtless_part_dispatch(ctx: *mut OreMidContext, _user: *mut c_void) {
+    guard_hook("mid_shirtless_part_dispatch", (), || {
+        // SAFETY: host mid-hook dispatcher supplies a valid `&mut OreMidContext`.
+        let c = unsafe { &mut *ctx };
+        crate::shirtless::handle_part_dispatch(c);
+    });
+}
+
+/// # Safety
+/// `ctx` must point to a valid [`OreMidContext`] prepared by the host mid-hook dispatcher.
+pub unsafe extern "C" fn mid_shirtless_material_tone(ctx: *mut OreMidContext, _user: *mut c_void) {
+    guard_hook("mid_shirtless_material_tone", (), || {
+        // SAFETY: host mid-hook dispatcher supplies a valid `&mut OreMidContext`.
+        let c = unsafe { &mut *ctx };
+        crate::shirtless::handle_material_tone(c);
+    });
+}
+
+/// # Safety
+/// `ctx` must point to a valid [`OreMidContext`] prepared by the host mid-hook dispatcher.
+pub unsafe extern "C" fn mid_shirtless_torso_bsm_bind(ctx: *mut OreMidContext, _user: *mut c_void) {
+    guard_hook("mid_shirtless_torso_bsm_bind", (), || {
+        // SAFETY: host mid-hook dispatcher supplies a valid `&mut OreMidContext`.
+        let c = unsafe { &mut *ctx };
+        crate::shirtless::handle_torso_bsm_bind(c);
+    });
+}
+
+/// # Safety
+/// `ctx` must point to a valid [`OreMidContext`] prepared by the host mid-hook dispatcher;
+/// must be installed with `ORE_MIDHOOK_SKIP_STOLEN`.
+pub unsafe extern "C" fn mid_shirtless_konami_shorts(ctx: *mut OreMidContext, _user: *mut c_void) {
+    guard_hook("mid_shirtless_konami_shorts", (), || {
+        // SAFETY: host mid-hook dispatcher supplies a valid `&mut OreMidContext`.
+        let c = unsafe { &mut *ctx };
+        crate::shirtless::handle_konami_shorts(c);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

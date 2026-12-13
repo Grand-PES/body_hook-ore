@@ -19,6 +19,9 @@ const DEBUG_MASK_BODY_HOOK: i64 = 1 << 13; // debug = 8192
 static HOST: GlobalHost = GlobalHost::new();
 static ADDRS: OnceLock<Mutex<ResolvedAddresses>> = OnceLock::new();
 
+#[cfg(test)]
+pub(crate) static TEST_HOST_LOCK: Mutex<()> = Mutex::new(());
+
 pub static EDIT_MODE: AtomicBool = AtomicBool::new(false);
 pub static EDIT_TEAM_ID: AtomicI32 = AtomicI32::new(-1);
 pub static VERBOSE_LOG: AtomicBool = AtomicBool::new(false);
@@ -173,7 +176,7 @@ pub fn debug_log(msg: &str) {
     }
 }
 
-fn current_addrs() -> Option<ResolvedAddresses> {
+pub fn current_addrs() -> Option<ResolvedAddresses> {
     ADDRS.get()?.lock().ok().map(|g| *g)
 }
 
@@ -656,12 +659,14 @@ pub fn game_load_tex_if_exists(cstr_nul: &[u8]) -> u64 {
     let Some(addrs) = current_addrs() else {
         return 0;
     };
-    let Some(bsm) = addrs.bsm else {
+    let load_fn = addrs
+        .bsm
+        .map(|b| b.fn_load_tex_resource)
+        .filter(|&p| p != 0)
+        .or_else(|| addrs.shirtless.map(|s| s.fn_load_tex_resource).filter(|&p| p != 0));
+    let Some(load_fn) = load_fn else {
         return 0;
     };
-    if bsm.fn_load_tex_resource == 0 {
-        return 0;
-    }
 
     let mut hash: [u64; 2] = [0; 2];
     if !game_hash_cstr(hash.as_mut_ptr(), cstr_nul) {
@@ -672,7 +677,7 @@ pub fn game_load_tex_if_exists(cstr_nul: &[u8]) -> u64 {
     // SAFETY: `fn_load_tex_resource` takes `(out_res: *mut u64, hash_ptr: *const u64) -> *mut u64`.
     unsafe {
         let load_tex: unsafe extern "system" fn(*mut u64, *const u64) -> *mut u64 =
-            core::mem::transmute(bsm.fn_load_tex_resource);
+            core::mem::transmute(load_fn);
         load_tex(&mut res, hash.as_ptr());
     }
     res
@@ -686,10 +691,11 @@ pub fn game_release_resource(handle: &mut u64) {
     let Some(addrs) = current_addrs() else {
         return;
     };
-    let Some(bsm) = addrs.bsm else {
-        return;
-    };
-    let Some(rel_fn) = bsm.fn_release_resource else {
+    let Some(rel_fn) = addrs
+        .bsm
+        .and_then(|b| b.fn_release_resource)
+        .or_else(|| addrs.shirtless.and_then(|s| s.fn_release_resource))
+    else {
         return;
     };
     // SAFETY: `rel_fn` (`0x1403cf4d0`) takes `(handle_slot: *mut u64, zero: u64)` cleanly.
