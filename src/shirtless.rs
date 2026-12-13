@@ -1,11 +1,11 @@
 //! Native shirtless goal celebration support for PES2021 & Football Life.
 //!
 //! Replaces hardcoded RVA Lua/x64 caves with cross-EXE AoB mid-hooks, live in-engine skin-tone
-//! capture, drop-in `Asset/model/character/face/real/<id>/` probing, full LiveCPK + CriFsBinder
-//! CPK resolution for per-player `body.ini`, and direct `"ore.lua.v1"` script controls
+//! capture, drop-in `Asset/model/character/face/real/<id>/` probing, `ore.config.v1` LiveCPK
+//! resolution for per-player `body.ini`, and direct `"ore.lua.v1"` script controls
 //! (`body_hook.shirtless.*`).
 
-use crate::config::{PluginConfig, ShirtlessMode, reload_config};
+use crate::config::{PluginConfig, ShirtlessMode, parse_bool, reload_config};
 use crate::game::{
     BoundedMap, current_addrs, current_host, debug_log, game_file_exists,
     game_load_tex_if_exists, game_release_resource, to_nul_bytes,
@@ -15,12 +15,8 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, Ordering};
 use ore_plugin_abi::sdk::{HostRef, LuaCallRef};
 use ore_plugin_abi::{ORE_MIDCTX_SKIP_STOLEN, OreLuaCallCtx, OreMidContext};
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-const MAX_BODY_INI_BYTES: usize = 64 * 1024;
 const MAX_INI_CACHE_ENTRIES: usize = 512;
 const MAX_TEX_CACHE_ENTRIES: usize = 128;
 const NEYMAR_PLAYER_ID: u32 = 40352;
@@ -214,260 +210,10 @@ fn restore_native_slots(host: HostRef<'_>, bk: &NativeSlotsBackup) {
 }
 
 // ---------------------------------------------------------------------------
-// Per-player `body.ini` Everything Resolver (LiveCPK -> Lua -> CriFsBinder CPK)
+// Per-player `body.ini` resolution via `ore.config.v1`
 // ---------------------------------------------------------------------------
 
-/// Parses a `body.ini` buffer's `[shirtless]` section.
-pub fn parse_body_ini_text(text: &str) -> PlayerBodyIni {
-    let mut out = PlayerBodyIni {
-        present: true,
-        ..PlayerBodyIni::default()
-    };
-    let mut in_shirtless = false;
-    for raw_line in text.lines() {
-        let line = strip_inline_comment(raw_line).trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            let sec = line[1..line.len() - 1].trim();
-            in_shirtless = sec.eq_ignore_ascii_case("shirtless");
-            continue;
-        }
-        if !in_shirtless {
-            continue;
-        }
-        let Some((k, v)) = line.split_once('=') else {
-            continue;
-        };
-        let key = k.trim();
-        let val = strip_ini_quotes(v.trim());
-        if key.eq_ignore_ascii_case("mode") {
-            out.mode = ShirtlessMode::parse(val);
-        } else if key.eq_ignore_ascii_case("skin_tone") || key.eq_ignore_ascii_case("skin") {
-            if let Ok(n) = val.parse::<u8>()
-                && (1..=6).contains(&n)
-            {
-                out.skin_tone = Some(n);
-            }
-        } else if key.eq_ignore_ascii_case("konami_shorts") {
-            out.konami_shorts = parse_ini_bool(val);
-        } else if key.eq_ignore_ascii_case("neymar_native") {
-            out.neymar_native = parse_ini_bool(val);
-        }
-    }
-    out
-}
-
-fn strip_inline_comment(line: &str) -> &str {
-    let mut in_double = false;
-    let mut in_single = false;
-    for (idx, b) in line.bytes().enumerate() {
-        match b {
-            b'"' if !in_single => in_double = !in_double,
-            b'\'' if !in_double => in_single = !in_single,
-            b';' | b'#' if !in_double && !in_single => return &line[..idx],
-            _ => {}
-        }
-    }
-    line
-}
-
-fn strip_ini_quotes(s: &str) -> &str {
-    let b = s.as_bytes();
-    if b.len() >= 2 && ((b[0] == b'"' && b[b.len() - 1] == b'"') || (b[0] == b'\'' && b[b.len() - 1] == b'\'')) {
-        &s[1..s.len() - 1]
-    } else {
-        s
-    }
-}
-
-fn parse_ini_bool(val: &str) -> Option<bool> {
-    match val.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => Some(true),
-        "0" | "false" | "no" | "off" => Some(false),
-        _ => None,
-    }
-}
-
-/// Decompresses a CRIWARE `"CRILAYLA"` chunk into up to `max_out` bytes.
-pub fn decompress_crilayla(src: &[u8], max_out: usize) -> Option<Vec<u8>> {
-    if src.len() < 16 + 256 || &src[..8] != b"CRILAYLA" {
-        return None;
-    }
-    let uncompressed_size = u32::from_le_bytes(src[8..12].try_into().ok()?) as usize;
-    let compressed_size = u32::from_le_bytes(src[12..16].try_into().ok()?) as usize;
-    let total_out = 256usize.checked_add(uncompressed_size)?;
-    if total_out > max_out || 16usize.checked_add(compressed_size)?.checked_add(256)? > src.len() {
-        return None;
-    }
-
-    let mut out = vec![0u8; total_out];
-    let header_off = 16 + compressed_size;
-    out[..256].copy_from_slice(&src[header_off..header_off + 256]);
-
-    let stream = &src[16..16 + compressed_size];
-    let mut byte_cursor = stream.len();
-    let mut bit_pool: u32 = 0;
-    let mut bits_left: usize = 0;
-
-    let mut get_bits = |count: usize| -> Option<usize> {
-        while bits_left < count {
-            if byte_cursor == 0 {
-                return None;
-            }
-            byte_cursor -= 1;
-            bit_pool = (bit_pool << 8) | u32::from(stream[byte_cursor]);
-            bits_left += 8;
-        }
-        bits_left -= count;
-        let mask = (1u32 << count) - 1;
-        Some(((bit_pool >> bits_left) & mask) as usize)
-    };
-
-    let mut written = 0usize;
-    let out_end = total_out - 1;
-    while written < uncompressed_size {
-        let flag = get_bits(1)?;
-        if flag == 0 {
-            let byte = get_bits(8)? as u8;
-            out[out_end - written] = byte;
-            written += 1;
-        } else {
-            let offset = get_bits(13)? + 3;
-            let mut match_len = 3usize;
-            let mut finished_vle = false;
-            for &bits in &[2usize, 3, 5, 8] {
-                let extra = get_bits(bits)?;
-                match_len += extra;
-                if extra != (1usize << bits) - 1 {
-                    finished_vle = true;
-                    break;
-                }
-            }
-            if !finished_vle {
-                loop {
-                    let extra = get_bits(8)?;
-                    match_len += extra;
-                    if extra != 255 {
-                        break;
-                    }
-                    if written + match_len > uncompressed_size {
-                        return None;
-                    }
-                }
-            }
-            for _ in 0..match_len {
-                if written >= uncompressed_size {
-                    break;
-                }
-                let dst_idx = out_end - written;
-                let src_idx = dst_idx.checked_add(offset)?;
-                if src_idx >= out.len() {
-                    return None;
-                }
-                out[dst_idx] = out[src_idx];
-                written += 1;
-            }
-        }
-    }
-    Some(out)
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct CriBinderFileInfo {
-    unk0: u64,
-    cpk_path_ptr: u64,
-    offset: u64,
-    stored_size: u64,
-    extract_size: u64,
-    unk5: u64,
-}
-
-fn game_exe_dir() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-}
-
-fn resolve_cpk_disk_path(raw_cpk_path: &str) -> PathBuf {
-    let trimmed = raw_cpk_path.trim().trim_start_matches(".\\").trim_start_matches("./");
-    let p = Path::new(trimmed);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else if let Some(dir) = game_exe_dir() {
-        dir.join(p)
-    } else {
-        p.to_path_buf()
-    }
-}
-
-fn read_body_ini_from_cpk(host: HostRef<'_>, player_id: u32) -> Option<PlayerBodyIni> {
-    let addrs = current_addrs()?.shirtless?;
-    let get_binder = addrs.fn_get_cri_binder?;
-    let binder_find = addrs.fn_cri_binder_find?;
-
-    // SAFETY: `get_binder` was resolved from PES2021's zero-arg singleton getter returning the
-    // global CriFsBinderHn pointer (`0` when unmounted).
-    let binder = unsafe {
-        let f: unsafe extern "system" fn() -> u64 = core::mem::transmute(get_binder);
-        f()
-    };
-    if binder == 0 {
-        return None;
-    }
-
-    let slash_path = format!("Asset/model/character/face/real/{player_id}/body.ini");
-    let backslash_path = format!("Asset\\model\\character\\face\\real\\{player_id}\\body.ini");
-    let mut info = CriBinderFileInfo::default();
-    let mut exists: i32 = 0;
-
-    for cand in [&slash_path, &backslash_path] {
-        let nul = to_nul_bytes(cand);
-        info = CriBinderFileInfo::default();
-        exists = 0;
-        // SAFETY: `binder_find` takes `(binder, cstr_path, out_info_48bytes, out_exists)` cleanly.
-        unsafe {
-            let f: unsafe extern "system" fn(u64, *const u8, *mut CriBinderFileInfo, *mut i32) -> i64 =
-                core::mem::transmute(binder_find);
-            let _ = f(binder, nul.as_ptr(), &mut info, &mut exists);
-        }
-        if exists != 0 && info.cpk_path_ptr != 0 {
-            break;
-        }
-    }
-
-    if exists == 0 || info.cpk_path_ptr == 0 || info.stored_size == 0 || info.stored_size > MAX_BODY_INI_BYTES as u64 {
-        return None;
-    }
-    let cpk_rel = host.read_cstr(info.cpk_path_ptr, 512)?;
-    let cpk_path = resolve_cpk_disk_path(&cpk_rel);
-    let mut file = File::open(cpk_path).ok()?;
-    file.seek(SeekFrom::Start(info.offset)).ok()?;
-    let mut buf = vec![0u8; info.stored_size as usize];
-    file.read_exact(&mut buf).ok()?;
-    let decoded = if buf.starts_with(b"CRILAYLA") {
-        decompress_crilayla(&buf, MAX_BODY_INI_BYTES)?
-    } else {
-        buf
-    };
-    let text = String::from_utf8_lossy(&decoded);
-    Some(parse_body_ini_text(&text))
-}
-
-fn read_body_ini_from_disk(path_str: &str) -> Option<PlayerBodyIni> {
-    let meta = std::fs::metadata(path_str).ok()?;
-    if meta.len() > MAX_BODY_INI_BYTES as u64 {
-        return None;
-    }
-    let bytes = std::fs::read(path_str).ok()?;
-    if bytes.len() > MAX_BODY_INI_BYTES {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&bytes);
-    Some(parse_body_ini_text(&text))
-}
+const BODY_INI_SECTION: &str = "shirtless";
 
 fn resolve_player_body_ini(host: HostRef<'_>, player_id: u32) -> PlayerBodyIni {
     if let Ok(guard) = state_slot().lock()
@@ -480,9 +226,30 @@ fn resolve_player_body_ini(host: HostRef<'_>, player_id: u32) -> PlayerBodyIni {
     let rel = format!("Asset\\model\\character\\face\\real\\{player_id}\\body.ini");
     let resolved = host
         .config_v1()
-        .and_then(|cfg| cfg.resolve_livecpk(&rel))
-        .and_then(|disk| read_body_ini_from_disk(&disk))
-        .or_else(|| read_body_ini_from_cpk(host, player_id))
+        .and_then(|cfg| {
+            let disk = cfg.resolve_livecpk(&rel)?;
+            let mode = cfg
+                .read_ini_str(&disk, BODY_INI_SECTION, "mode")
+                .and_then(|s| ShirtlessMode::parse(&s));
+            let skin_tone = cfg
+                .read_ini_str(&disk, BODY_INI_SECTION, "skin_tone")
+                .or_else(|| cfg.read_ini_str(&disk, BODY_INI_SECTION, "skin"))
+                .and_then(|s| s.trim().parse::<u8>().ok())
+                .filter(|&n| (1..=6).contains(&n));
+            let konami_shorts = cfg
+                .read_ini_str(&disk, BODY_INI_SECTION, "konami_shorts")
+                .and_then(|s| parse_bool(&s));
+            let neymar_native = cfg
+                .read_ini_str(&disk, BODY_INI_SECTION, "neymar_native")
+                .and_then(|s| parse_bool(&s));
+            Some(PlayerBodyIni {
+                present: true,
+                mode,
+                skin_tone,
+                konami_shorts,
+                neymar_native,
+            })
+        })
         .unwrap_or_default();
 
     if let Ok(mut guard) = state_slot().lock()
@@ -1081,70 +848,6 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn parse_body_ini_handles_quotes_comments_and_case() {
-        let txt = r#"
-[other]
-mode = undershirt
-
-[Shirtless]
-; player preset
-mode = "undershirt" # comment after quoted value
-skin_tone = 5
-konami_shorts = yes
-neymar_native = false
-"#;
-        let parsed = parse_body_ini_text(txt);
-        assert!(parsed.present);
-        assert_eq!(parsed.mode, Some(ShirtlessMode::Undershirt));
-        assert_eq!(parsed.skin_tone, Some(5));
-        assert_eq!(parsed.konami_shorts, Some(true));
-        assert_eq!(parsed.neymar_native, Some(false));
-
-        let invalid = parse_body_ini_text("[shirtless]\nskin_tone = 9\nmode = invalid\n");
-        assert_eq!(invalid.skin_tone, None);
-        assert_eq!(invalid.mode, None);
-    }
-
-    #[test]
-    fn crilayla_decompresses_literal_stream_and_rejects_oversized() {
-        // Compress 3 bytes: [0x11, 0x22, 0x33] -> backward literals written at out[256..259]:
-        // flag 0 + 0x33 (0, 0,0,1,1,0,0,1,1) -> flag 0 + 0x22 -> flag 0 + 0x11.
-        let mut raw = Vec::new();
-        raw.extend_from_slice(b"CRILAYLA");
-        raw.extend_from_slice(&3u32.to_le_bytes()); // uncompressed_size = 3
-        let mut bits = Vec::<u8>::new();
-        for b in [0x33u8, 0x22u8, 0x11u8] {
-            bits.push(0);
-            for k in (0..8).rev() {
-                bits.push((b >> k) & 1);
-            }
-        }
-        while !bits.len().is_multiple_of(8) {
-            bits.push(0);
-        }
-        let mut packed = Vec::new();
-        for chunk in bits.chunks(8) {
-            let mut v = 0u8;
-            for &bit in chunk {
-                v = (v << 1) | bit;
-            }
-            packed.push(v);
-        }
-        packed.reverse();
-        raw.extend_from_slice(&(packed.len() as u32).to_le_bytes());
-        raw.extend_from_slice(&packed);
-        raw.extend((0u16..256).map(|x| x as u8));
-
-        let out = decompress_crilayla(&raw, 4096).expect("decompress");
-        assert_eq!(out.len(), 259);
-        assert_eq!(&out[..4], &[0, 1, 2, 3]);
-        assert_eq!(&out[256..259], &[0x11, 0x22, 0x33]);
-
-        assert!(decompress_crilayla(&raw, 100).is_none());
-        assert!(decompress_crilayla(b"NOTCRILAYLA", 4096).is_none());
-    }
-
-    #[test]
     fn drop_in_asset_resolution_prefers_face_real_then_global_then_vanilla() {
         let mut present: HashSet<String> = [
             "/Assets/pes16/model/character/face/real/7511/naked_body.fmdl",
@@ -1208,16 +911,30 @@ neymar_native = false
         mock.write_u64(base + 0x10, 0xAAAA_0003);
         mock.write_u64(base + 0x18, 0xAAAA_0004);
 
-        let ini_path = std::env::temp_dir().join("body_hook_test_7511_body.ini");
-        std::fs::write(
-            &ini_path,
-            "[shirtless]\nmode = undershirt\nskin_tone = 4\nkonami_shorts = 0\n",
-        )
-        .expect("write temp body.ini");
+        let disk_ini = r"C:\LiveCPK\Asset\model\character\face\real\7511\body.ini";
         mock.set_livecpk(
             r"Asset\model\character\face\real\7511\body.ini",
-            &ini_path.to_string_lossy(),
+            disk_ini,
         );
+        mock.set_ini(disk_ini, "shirtless", "mode", "undershirt");
+        mock.set_ini(disk_ini, "shirtless", "skin_tone", "4");
+        mock.set_ini(disk_ini, "shirtless", "konami_shorts", "0");
+
+        let disk_alias = r"C:\LiveCPK\Asset\model\character\face\real\12345\body.ini";
+        mock.set_livecpk(
+            r"Asset\model\character\face\real\12345\body.ini",
+            disk_alias,
+        );
+        mock.set_ini(disk_alias, "shirtless", "skin", "5");
+        mock.set_ini(disk_alias, "shirtless", "neymar_native", "no");
+
+        let disk_invalid = r"C:\LiveCPK\Asset\model\character\face\real\99999\body.ini";
+        mock.set_livecpk(
+            r"Asset\model\character\face\real\99999\body.ini",
+            disk_invalid,
+        );
+        mock.set_ini(disk_invalid, "shirtless", "skin_tone", "9");
+        mock.set_ini(disk_invalid, "shirtless", "mode", "bogus");
 
         let host = mock.host_ref();
         init_globals(host.as_raw(), ResolvedAddresses::default(), false);
@@ -1285,12 +1002,24 @@ neymar_native = false
         assert_eq!(body_ini.skin_tone, Some(4));
         assert_eq!(body_ini.konami_shorts, Some(false));
 
+        let alias_ini = resolve_player_body_ini(host, 12345);
+        assert!(alias_ini.present);
+        assert_eq!(alias_ini.skin_tone, Some(5));
+        assert_eq!(alias_ini.neymar_native, Some(false));
+
+        let invalid_ini = resolve_player_body_ini(host, 99999);
+        assert!(invalid_ini.present);
+        assert_eq!(invalid_ini.mode, None);
+        assert_eq!(invalid_ini.skin_tone, None);
+
+        let absent_ini = resolve_player_body_ini(host, 1);
+        assert!(!absent_ini.present);
+
         let lua_ext = host.lua_v1().expect("lua_v1");
         for h in handles {
             assert!(lua_ext.unregister(h));
         }
         shutdown_shirtless(Some(host));
         clear_host();
-        let _ = std::fs::remove_file(&ini_path);
     }
 }

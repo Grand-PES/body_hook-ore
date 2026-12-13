@@ -81,7 +81,7 @@ impl Default for PluginConfig {
     }
 }
 
-fn parse_bool(val: &str) -> Option<bool> {
+pub(crate) fn parse_bool(val: &str) -> Option<bool> {
     match val.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Some(true),
         "0" | "false" | "no" | "off" => Some(false),

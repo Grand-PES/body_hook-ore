@@ -338,7 +338,7 @@ pub const PAT_HEAD_BSM_HK: PatternSpec = pat!(
 );
 
 // ---------------------------------------------------------------------------
-// Shirtless celebration & CriFsBinder patterns (verified on Steam & FL27)
+// Shirtless celebration patterns (verified on Steam & FL27)
 // ---------------------------------------------------------------------------
 
 pub const PAT_SHIRTLESS_STATUS_ID0_BOOKING: PatternSpec = pat!(
@@ -453,18 +453,6 @@ pub const PAT_SHIRTLESS_KONAMI_SHORTS: PatternSpec = pat!(
     0
 );
 
-pub const PAT_CRI_BINDER_HELPER: PatternSpec = pat!(
-    "cri_binder_helper",
-    &[
-        0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x48,
-        0x85, 0xC0, 0x75, 0x06, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3, 0x48, 0x83, 0x7B, 0x28, 0x10,
-        0x48, 0x8D, 0x53, 0x10, 0x72, 0x03, 0x48, 0x8B, 0x12, 0x4C, 0x8D, 0x4C, 0x24, 0x38, 0x45,
-        0x33, 0xC0, 0x48, 0x8B, 0xC8, 0xE8, 0x00, 0x00, 0x00, 0x00,
-    ],
-    b"xxxxxxxxxx????xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx????",
-    0
-);
-
 /// Compile-time check ensuring every pattern slice matches its mask length.
 pub const ALL_SPECS: &[&PatternSpec] = &[
     &PAT_MAKE_FILE_PATH,
@@ -509,7 +497,6 @@ pub const ALL_SPECS: &[&PatternSpec] = &[
     &PAT_SHIRTLESS_ARM_MATERIAL,
     &PAT_SHIRTLESS_TORSO_MATERIAL,
     &PAT_SHIRTLESS_KONAMI_SHORTS,
-    &PAT_CRI_BINDER_HELPER,
 ];
 
 const _: () = {
@@ -560,7 +547,7 @@ pub struct BsmAddresses {
     pub head_bsm_hk: Option<u64>,
 }
 
-/// Resolved shirtless celebration hooks, patch sites, global asset pointer slots, and CPK helper.
+/// Resolved shirtless celebration hooks, patch sites, and global asset pointer slots.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShirtlessAddresses {
     pub status_jump: u64,
@@ -587,8 +574,6 @@ pub struct ShirtlessAddresses {
     pub native_pants_path: u64,
     pub fn_load_tex_resource: u64,
     pub fn_release_resource: Option<u64>,
-    pub fn_get_cri_binder: Option<u64>,
-    pub fn_cri_binder_find: Option<u64>,
 }
 
 /// Complete set of resolved virtual addresses needed by enabled plugin features.
@@ -940,17 +925,6 @@ fn resolve_shirtless(
         None => scan_spec(host, &PAT_RELEASE_RESOURCE).ok(),
     };
 
-    let (fn_get_cri_binder, fn_cri_binder_find) = match scan_spec(host, &PAT_CRI_BINDER_HELPER) {
-        Ok(addr) => (
-            host.resolve_call_target(addr + 9),
-            host.resolve_call_target(addr + 50),
-        ),
-        Err(_) => {
-            host.log_warn("body_hook: optional CriFsBinder helper not found; CPK body.ini fallback disabled");
-            (None, None)
-        }
-    };
-
     Ok(ShirtlessAddresses {
         status_jump,
         id_cmp_0,
@@ -976,8 +950,6 @@ fn resolve_shirtless(
         native_pants_path,
         fn_load_tex_resource,
         fn_release_resource,
-        fn_get_cri_binder,
-        fn_cri_binder_find,
     })
 }
 
@@ -1138,16 +1110,11 @@ mod tests {
         img[0x0C00..0x0C00 + PAT_SHIRTLESS_KONAMI_SHORTS.bytes.len()]
             .copy_from_slice(PAT_SHIRTLESS_KONAMI_SHORTS.bytes);
         img[0x0C0C..0x0C10].copy_from_slice(&((0x2300i32) - 0x0C10).to_le_bytes());
-        // 13. cri_binder_helper at +0x0D00 (calls at +0x0D09 -> +0x1500, +0x0D32 -> +0x1600)
-        img[0x0D00..0x0D00 + PAT_CRI_BINDER_HELPER.bytes.len()]
-            .copy_from_slice(PAT_CRI_BINDER_HELPER.bytes);
-        img[0x0D0A..0x0D0E].copy_from_slice(&((0x1500i32) - 0x0D0E).to_le_bytes());
-        img[0x0D33..0x0D37].copy_from_slice(&((0x1600i32) - 0x0D37).to_le_bytes());
-        // 14. PAT_LOAD_TEX_RESOURCE at +0x0E00 (call at +0x0E17 -> +0x1700)
+        // 13. PAT_LOAD_TEX_RESOURCE at +0x0E00 (call at +0x0E17 -> +0x1700)
         img[0x0E00..0x0E00 + PAT_LOAD_TEX_RESOURCE.bytes.len()]
             .copy_from_slice(PAT_LOAD_TEX_RESOURCE.bytes);
         img[0x0E18..0x0E1C].copy_from_slice(&((0x1700i32) - 0x0E1C).to_le_bytes());
-        // 15. PAT_RELEASE_RESOURCE at +0x0F00
+        // 14. PAT_RELEASE_RESOURCE at +0x0F00
         img[0x0F00..0x0F00 + PAT_RELEASE_RESOURCE.bytes.len()]
             .copy_from_slice(PAT_RELEASE_RESOURCE.bytes);
 
@@ -1179,7 +1146,5 @@ mod tests {
         assert_eq!(res.native_pants_path, base + 0x2300);
         assert_eq!(res.fn_load_tex_resource, base + 0x1700);
         assert_eq!(res.fn_release_resource, Some(base + 0x0F00));
-        assert_eq!(res.fn_get_cri_binder, Some(base + 0x1500));
-        assert_eq!(res.fn_cri_binder_find, Some(base + 0x1600));
     }
 }

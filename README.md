@@ -18,7 +18,9 @@ Copy `body_hook.dll` to `<sider_dir>\plugins\body_hook.dll` and add to `sider.in
 plugin.module = "body_hook.dll"
 ```
 
-## Bundled LiveCPK Root (`leg-uv`)
+## Bundled LiveCPK Roots (`leg-uv`, `shirtless`)
+
+### `leg-uv`
 
 Per-player `thigh_bsm.ftex` leg tattoos require split left/right thigh UVs and matching default thigh textures (bundled cleanly without unpack tools or extra folders in [`livecpk/leg-uv/`](livecpk/leg-uv/README.md)):
 
@@ -30,6 +32,17 @@ cpk.root = ".\livecpk\leg-uv"
 ```
 
 Place it above any vanilla/unmodified `common_package.fpk` (or omit it only if another body-mod `cpk.root` above it already provides split leg UVs and remapped `thigh_{1..6}_bsm.ftex`).
+
+### `shirtless`
+
+Shirtless celebrations (`shirtless_celebration = 1`) use the shared 6-skin-tone base body, hand, torso, and undershirt models/textures in [`livecpk/shirtless/`](livecpk/shirtless/README.md) for any player without custom shirtless files in `face/real/<id>/`:
+
+1. Copy `livecpk/shirtless` to `<sider_dir>\livecpk\shirtless`.
+2. Add to `sider.ini` / `ore.ini`:
+
+```ini
+cpk.root = ".\livecpk\shirtless"
+```
 
 ## Optional Configuration (`body_hook.ini`)
 
@@ -70,7 +83,7 @@ Asset\model\character\face\real\<id>\
     └── torso_bsm.ftex                (optional: undershirt arm/torso skin)
 ```
 
-Optional per-player `Asset\model\character\face\real\<id>\body.ini` is resolved through the full LiveCPK (`cpk.root` + Lua `livecpk_get_filepath`) and mounted CriFsBinder CPK chain:
+Optional per-player `Asset\model\character\face\real\<id>\body.ini` is resolved via LiveCPK (`cpk.root`) through `ore.config.v1` and read directly with Ore's built-in INI parser:
 
 ```ini
 [shirtless]
@@ -109,7 +122,9 @@ return m
 
 ## Migrating Legacy V4.2 `ShirtlessCelebration` Packs
 
-Convert legacy `players\<id>\`, `parts\shirtless\players\<id>\`, and `shirtless_player_profiles.ini` packs into the unified `face\real\<id>\` + `body.ini` layout using:
+Place [`tools/migrate-shirtless-pack.ps1`](tools/migrate-shirtless-pack.ps1) next to your legacy `Asset\` folder (or legacy `Shirtless Celebration` pack folder) and double-click / **Run with PowerShell** to generate `.\Shirtless\Asset\` with unified `face\real\<id>\` + `body.ini` paths.
+
+You can also run it from PowerShell with explicit paths or `-WhatIf`:
 
 ```powershell
 .\plugins\body_hook\tools\migrate-shirtless-pack.ps1 -Source "path\to\Shirtless Celebration" -Destination "E:\PES21 Sider\livecpk\Shirtless" -WhatIf

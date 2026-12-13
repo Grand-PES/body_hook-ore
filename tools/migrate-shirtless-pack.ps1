@@ -1,26 +1,33 @@
 <#
 .SYNOPSIS
-    Migrates a legacy ShirtlessCelebration V4.x LiveCPK pack into the unified
+    Migrates a legacy ShirtlessCelebration LiveCPK pack into the unified
     body_hook `Asset\model\character\face\real\<id>\` layout.
 .DESCRIPTION
-    - Preserves global `parts\{naked,torso,undershirt}\` (skipping `*.disabled` and `parts\shirtless\lower\`).
+    Click-to-run ready: place this script next to an `Asset\` folder (or a legacy
+    ShirtlessCelebration folder) and run it to generate `.\Shirtless\Asset\...`.
+    Optional `-Source`, `-Destination`, and `-WhatIf` parameters are supported for CLI use.
+    - Preserves global `parts\{naked,torso,undershirt}\` (skipping `*.disabled`).
     - Moves `players\<id>\` and `parts\shirtless\players\<id>\` assets into `face\real\<id>\#Win\` and `sourceimages\#windx11\`.
     - Normalizes flat `face\real\<id>\sourceimages\*.ftex` files into `face\real\<id>\sourceimages\#windx11\`.
     - Converts `[id]` entries from `shirtless_player_profiles.ini` into `Asset\model\character\face\real\<id>\body.ini`.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [Parameter(Mandatory = $true)]
-    [string]$Source,
-
-    [Parameter(Mandatory = $true)]
-    [string]$Destination,
-
-    [switch]$IncludeKonamiShorts
+    [string]$Source = '',
+    [string]$Destination = ''
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($Source)) {
+    $Source = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+}
+if ([string]::IsNullOrWhiteSpace($Destination)) {
+    $Destination = Join-Path $Source 'Shirtless'
+}
+
+$destNorm = [System.IO.Path]::GetFullPath($Destination).TrimEnd('\')
 
 function Resolve-SourceAssetRoot {
     param([string]$Root)
@@ -36,7 +43,11 @@ function Resolve-SourceAssetRoot {
         return $nested
     }
     $candidate = Get-ChildItem -LiteralPath $resolved -Directory -Recurse -Depth 3 -ErrorAction SilentlyContinue |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'Asset\model\character') } |
+        Where-Object {
+            $full = [System.IO.Path]::GetFullPath($_.FullName).TrimEnd('\')
+            ($full -ne $destNorm) -and (-not $full.StartsWith($destNorm + '\', [System.StringComparison]::OrdinalIgnoreCase)) -and
+            (Test-Path -LiteralPath (Join-Path $_.FullName 'Asset\model\character'))
+        } |
         Select-Object -First 1
     if ($null -ne $candidate) {
         return $candidate.FullName
@@ -63,9 +74,6 @@ $srcChar = Join-Path $srcPackRoot 'Asset\model\character'
 $dstChar = Join-Path $Destination 'Asset\model\character'
 
 $sharedDirs = @('parts\naked', 'parts\torso', 'parts\undershirt')
-if ($IncludeKonamiShorts) {
-    $sharedDirs += 'parts\shirtless\shorts'
-}
 
 $sharedCount = 0
 foreach ($relDir in $sharedDirs) {
@@ -74,7 +82,7 @@ foreach ($relDir in $sharedDirs) {
         continue
     }
     foreach ($f in Get-ChildItem -LiteralPath $dirPath -Recurse -File) {
-        if ($f.Extension -ieq '.disabled' -or $f.Name -like '*.fte x') {
+        if ($f.Extension -ieq '.disabled') {
             continue
         }
         $sub = $f.FullName.Substring($srcChar.Length).TrimStart('\')
@@ -201,4 +209,9 @@ if ($null -ne $profilesIni) {
     }
 }
 
+Write-Output ("Output folder: {0}" -f $Destination)
 Write-Output ("Migration summary: shared_files={0}, player_files={1}, body_ini={2}" -f $sharedCount, $playerCount, $iniCount)
+
+if ($PSBoundParameters.Count -eq 0 -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+    $null = Read-Host 'Press Enter to close'
+}
