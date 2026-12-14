@@ -5,7 +5,7 @@
 //! resolution for per-player `body.ini`, and direct `"ore.lua.v1"` script controls
 //! (`body_hook.shirtless.*`).
 
-use crate::config::{PluginConfig, ShirtlessMode, parse_bool, reload_config, strip_ini_comment};
+use crate::config::{PluginConfig, ShirtlessMode, parse_bool, reload_config};
 use crate::game::{
     BoundedMap, current_addrs, current_host, debug_log, game_file_exists,
     game_load_tex_if_exists, game_release_resource, to_nul_bytes,
@@ -229,20 +229,22 @@ fn resolve_player_body_ini(host: HostRef<'_>, player_id: u32) -> PlayerBodyIni {
         .config_v1()
         .and_then(|cfg| {
             let disk = cfg.resolve_livecpk(&rel)?;
-            let read_clean = |key: &str| {
-                cfg.read_ini_str(&disk, BODY_INI_SECTION, key)
-                    .map(|raw| strip_ini_comment(&raw).to_string())
-            };
-            let mode = read_clean("mode").and_then(|s| ShirtlessMode::parse(&s));
-            let skin_tone = read_clean("skin_tone")
-                .or_else(|| read_clean("skin"))
-                .and_then(|s| s.parse::<u8>().ok())
+            let mode = cfg
+                .read_ini_str(&disk, BODY_INI_SECTION, "mode")
+                .and_then(|s| ShirtlessMode::parse(&s));
+            let skin_tone = cfg
+                .read_ini_str(&disk, BODY_INI_SECTION, "skin_tone")
+                .or_else(|| cfg.read_ini_str(&disk, BODY_INI_SECTION, "skin"))
+                .and_then(|s| s.trim().parse::<u8>().ok())
                 .filter(|&n| (1..=6).contains(&n));
-            let konami_shorts = read_clean("preserve_konami_shorts")
-                .or_else(|| read_clean("perserve_konami_shorts"))
-                .or_else(|| read_clean("konami_shorts"))
+            let konami_shorts = cfg
+                .read_ini_str(&disk, BODY_INI_SECTION, "preserve_konami_shorts")
+                .or_else(|| cfg.read_ini_str(&disk, BODY_INI_SECTION, "perserve_konami_shorts"))
+                .or_else(|| cfg.read_ini_str(&disk, BODY_INI_SECTION, "konami_shorts"))
                 .and_then(|s| parse_bool(&s));
-            let neymar_native = read_clean("neymar_native").and_then(|s| parse_bool(&s));
+            let neymar_native = cfg
+                .read_ini_str(&disk, BODY_INI_SECTION, "neymar_native")
+                .and_then(|s| parse_bool(&s));
             Some(PlayerBodyIni {
                 present: true,
                 mode,
@@ -966,9 +968,9 @@ mod tests {
             r"Asset\model\character\face\real\7511\body.ini",
             disk_ini,
         );
-        mock.set_ini(disk_ini, "shirtless", "mode", "undershirt ; comment");
+        mock.set_ini(disk_ini, "shirtless", "mode", "undershirt");
         mock.set_ini(disk_ini, "shirtless", "skin_tone", "4");
-        mock.set_ini(disk_ini, "shirtless", "preserve_konami_shorts", "1 ; keep isolated shorts");
+        mock.set_ini(disk_ini, "shirtless", "preserve_konami_shorts", "1");
 
         let disk_alias = r"C:\LiveCPK\Asset\model\character\face\real\12345\body.ini";
         mock.set_livecpk(

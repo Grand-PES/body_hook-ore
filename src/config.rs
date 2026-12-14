@@ -81,14 +81,6 @@ impl Default for PluginConfig {
     }
 }
 
-/// Strips inline `;` / `#` comments and surrounding whitespace or quotes from an INI value.
-pub(crate) fn strip_ini_comment(raw: &str) -> &str {
-    raw.split([';', '#'])
-        .next()
-        .unwrap_or(raw)
-        .trim_matches([' ', '\t', '\r', '\n', '"', '\''])
-}
-
 pub(crate) fn parse_bool(val: &str) -> Option<bool> {
     match val.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Some(true),
@@ -122,7 +114,7 @@ fn load_config_at(cfg_ext: ConfigExtRef<'_>, ini_spec: &str) -> (PluginConfig, O
     let mut read_raw = |key: &str| -> Option<String> {
         let raw = cfg_ext.read_ini_str(ini_spec, INI_SECTION, key)?;
         any_found = true;
-        Some(strip_ini_comment(&raw).to_string())
+        Some(raw)
     };
 
     if let Some(v) = read_raw("fmdl_loader").and_then(|s| parse_bool(&s)) {
@@ -205,19 +197,9 @@ mod tests {
         mock.set_ini("body_hook.ini", "body_hook", "bsm_loader", "0");
         mock.set_ini("body_hook.ini", "body_hook", "head_bsm", "yes");
         mock.set_ini("body_hook.ini", "body_hook", "shirtless_celebration", "1");
-        mock.set_ini(
-            "body_hook.ini",
-            "body_hook",
-            "shirtless_mode",
-            "undershirt ; naked | undershirt | random",
-        );
-        mock.set_ini("body_hook.ini", "body_hook", "shirtless_neymar_native", "no # override");
-        mock.set_ini(
-            "body_hook.ini",
-            "body_hook",
-            "shirtless_konami_shorts",
-            "0 ; opt out globally",
-        );
+        mock.set_ini("body_hook.ini", "body_hook", "shirtless_mode", "undershirt");
+        mock.set_ini("body_hook.ini", "body_hook", "shirtless_neymar_native", "no");
+        mock.set_ini("body_hook.ini", "body_hook", "shirtless_konami_shorts", "0");
         mock.set_ini("body_hook.ini", "body_hook", "verbose", "true");
 
         let cfg_ext = mock.host_ref().config_v1().expect("ore.config.v1");
