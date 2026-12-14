@@ -6,7 +6,7 @@
     Click-to-run ready: place this script next to an `Asset\` folder (or a legacy
     ShirtlessCelebration folder) and run it to generate `.\Shirtless\Asset\...`.
     Optional `-Source`, `-Destination`, and `-WhatIf` parameters are supported for CLI use.
-    - Preserves global `parts\{naked,torso,undershirt}\` (skipping `*.disabled`).
+    - Preserves global `parts\{naked,torso,undershirt}\` and `parts\shirtless\shorts\` (skipping `*.disabled`).
     - Moves `players\<id>\` and `parts\shirtless\players\<id>\` assets into `face\real\<id>\#Win\` and `sourceimages\#windx11\`.
     - Normalizes flat `face\real\<id>\sourceimages\*.ftex` files into `face\real\<id>\sourceimages\#windx11\`.
     - Converts `[id]` entries from `shirtless_player_profiles.ini` into `Asset\model\character\face\real\<id>\body.ini`.
@@ -73,7 +73,7 @@ $srcPackRoot = Resolve-SourceAssetRoot -Root $Source
 $srcChar = Join-Path $srcPackRoot 'Asset\model\character'
 $dstChar = Join-Path $Destination 'Asset\model\character'
 
-$sharedDirs = @('parts\naked', 'parts\torso', 'parts\undershirt')
+$sharedDirs = @('parts\naked', 'parts\torso', 'parts\undershirt', 'parts\shirtless\shorts')
 
 $sharedCount = 0
 foreach ($relDir in $sharedDirs) {

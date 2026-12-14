@@ -5,7 +5,7 @@
 //! resolution for per-player `body.ini`, and direct `"ore.lua.v1"` script controls
 //! (`body_hook.shirtless.*`).
 
-use crate::config::{PluginConfig, ShirtlessMode, parse_bool, reload_config};
+use crate::config::{PluginConfig, ShirtlessMode, parse_bool, reload_config, strip_ini_comment};
 use crate::game::{
     BoundedMap, current_addrs, current_host, debug_log, game_file_exists,
     game_load_tex_if_exists, game_release_resource, to_nul_bytes,
@@ -29,6 +29,7 @@ const PATH_SHIRTLESS_BODY: &str = "/Assets/pes16/model/character/parts/naked/sce
 const PATH_UNDERSHIRT_BODY: &str = "/Assets/pes16/model/character/parts/undershirt/scenes/undershirt.fmdl";
 const PATH_UNDERSHIRT_TEX: &str = "/Assets/pes16/model/character/parts/undershirt/sourceimages/undershirt_bsm.ftex";
 const PATH_KONAMI_SHORTS: &str = "/Assets/pes16/model/character/parts/shirtless/shorts/pants.fmdl";
+const PATH_KONAMI_SHORTS_PROBE: &str = "/Assets/pes16/model/character/parts/shirtless/shorts/pants_001.fmdl";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlayerBodyIni {
@@ -228,20 +229,20 @@ fn resolve_player_body_ini(host: HostRef<'_>, player_id: u32) -> PlayerBodyIni {
         .config_v1()
         .and_then(|cfg| {
             let disk = cfg.resolve_livecpk(&rel)?;
-            let mode = cfg
-                .read_ini_str(&disk, BODY_INI_SECTION, "mode")
-                .and_then(|s| ShirtlessMode::parse(&s));
-            let skin_tone = cfg
-                .read_ini_str(&disk, BODY_INI_SECTION, "skin_tone")
-                .or_else(|| cfg.read_ini_str(&disk, BODY_INI_SECTION, "skin"))
-                .and_then(|s| s.trim().parse::<u8>().ok())
+            let read_clean = |key: &str| {
+                cfg.read_ini_str(&disk, BODY_INI_SECTION, key)
+                    .map(|raw| strip_ini_comment(&raw).to_string())
+            };
+            let mode = read_clean("mode").and_then(|s| ShirtlessMode::parse(&s));
+            let skin_tone = read_clean("skin_tone")
+                .or_else(|| read_clean("skin"))
+                .and_then(|s| s.parse::<u8>().ok())
                 .filter(|&n| (1..=6).contains(&n));
-            let konami_shorts = cfg
-                .read_ini_str(&disk, BODY_INI_SECTION, "konami_shorts")
+            let konami_shorts = read_clean("preserve_konami_shorts")
+                .or_else(|| read_clean("perserve_konami_shorts"))
+                .or_else(|| read_clean("konami_shorts"))
                 .and_then(|s| parse_bool(&s));
-            let neymar_native = cfg
-                .read_ini_str(&disk, BODY_INI_SECTION, "neymar_native")
-                .and_then(|s| parse_bool(&s));
+            let neymar_native = read_clean("neymar_native").and_then(|s| parse_bool(&s));
             Some(PlayerBodyIni {
                 present: true,
                 mode,
@@ -280,7 +281,8 @@ fn resolve_shirtless_assets_with<F>(
     player_id: u32,
     mode: ShirtlessMode,
     skin_tone: u8,
-    allow_konami_shorts: bool,
+    global_konami_shorts: bool,
+    player_konami_shorts: Option<bool>,
     mut exists: F,
 ) -> ResolvedAssetPlan
 where
@@ -306,6 +308,7 @@ where
     let has_player_naked_model = exists(&p_naked_model);
     let mut used_player = false;
     let mut used_global = false;
+    let mut used_global_model = false;
 
     let (model_path, tex_path, hand_l_path, hand_r_path, torso_bsm_path, undershirt_branch) = match mode {
         ShirtlessMode::Naked | ShirtlessMode::Random => {
@@ -314,6 +317,7 @@ where
                 Some(p_naked_model)
             } else if exists(PATH_SHIRTLESS_BODY) {
                 used_global = true;
+                used_global_model = true;
                 Some(PATH_SHIRTLESS_BODY.to_string())
             } else {
                 None
@@ -353,6 +357,7 @@ where
                 Some(p_under_model)
             } else if exists(PATH_UNDERSHIRT_BODY) {
                 used_global = true;
+                used_global_model = true;
                 Some(PATH_UNDERSHIRT_BODY.to_string())
             } else {
                 None
@@ -407,7 +412,11 @@ where
     } else {
         "vanilla"
     };
-    let use_konami_shorts = allow_konami_shorts && !has_player_naked_model && exists(PATH_KONAMI_SHORTS);
+    let want_konami_shorts = match player_konami_shorts {
+        Some(explicit) => explicit,
+        None => used_global_model && global_konami_shorts,
+    };
+    let use_konami_shorts = want_konami_shorts && exists(PATH_KONAMI_SHORTS_PROBE);
 
     ResolvedAssetPlan {
         model_path,
@@ -529,7 +538,7 @@ pub fn handle_apply_slots(c: &OreMidContext) {
 
     let body_ini = resolve_player_body_ini(host, player_id);
 
-    let (neymar_native, configured_mode, allow_konami_shorts, random_next) = {
+    let (configured_mode, global_konami_shorts) = {
         let Ok(mut guard) = state_slot().lock() else {
             return;
         };
@@ -547,17 +556,16 @@ pub fn handle_apply_slots(c: &OreMidContext) {
             .mode
             .unwrap_or_else(|| st.settings.effective_config_mode());
         let concrete = select_concrete_mode(cfg_mode, &mut st.random_flip);
-        let allow_shorts = body_ini.konami_shorts.unwrap_or(st.settings.konami_shorts);
-        (ney, concrete, allow_shorts, allow_shorts)
+        (concrete, st.settings.konami_shorts)
     };
-    let _ = (neymar_native, random_next);
 
     let skin_tone = body_ini.skin_tone.unwrap_or(live_skin);
     let plan = resolve_shirtless_assets_with(
         player_id,
         configured_mode,
         skin_tone,
-        allow_konami_shorts,
+        global_konami_shorts,
+        body_ini.konami_shorts,
         game_virtual_exists,
     );
 
@@ -604,11 +612,12 @@ pub fn handle_apply_slots(c: &OreMidContext) {
     }
 
     debug_log(&format!(
-        "body_hook: shirtless celebration player={} mode={} skin={} source={}",
+        "body_hook: shirtless celebration player={} mode={} skin={} source={} konami_shorts={}",
         player_id,
         configured_mode.as_str(),
         skin_tone,
-        plan.source
+        plan.source,
+        plan.use_konami_shorts
     ));
 }
 
@@ -697,10 +706,13 @@ pub fn handle_konami_shorts(c: &mut OreMidContext) {
         Some(st.shorts_buf.as_ptr_u64())
     });
     if let Some(custom_ptr) = pending_ptr
-        && game_virtual_exists(PATH_KONAMI_SHORTS)
+        && game_virtual_exists(PATH_KONAMI_SHORTS_PROBE)
     {
         ptr = custom_ptr;
-        debug_log("body_hook: shirtless konami_shorts override applied");
+        debug_log(&format!(
+            "body_hook: shirtless shorts override applied (variant={})",
+            c.r8 & 0xFFFF_FFFF
+        ));
     }
     c.rdx = ptr;
 }
@@ -855,14 +867,16 @@ mod tests {
             "/Assets/pes16/model/character/parts/naked/scenes/shirtless_body.fmdl",
             "/Assets/pes16/model/character/parts/naked/sourceimages/naked_3_bsm.ftex",
             "/Assets/pes16/model/character/parts/naked/scenes/naked_han3_l.fmdl",
-            "/Assets/pes16/model/character/parts/shirtless/shorts/pants.fmdl",
+            "/Assets/pes16/model/character/parts/undershirt/scenes/undershirt.fmdl",
+            "/Assets/pes16/model/character/parts/undershirt/sourceimages/undershirt_bsm.ftex",
+            "/Assets/pes16/model/character/parts/shirtless/shorts/pants_001.fmdl",
         ]
         .into_iter()
         .map(str::to_string)
         .collect();
 
-        // Player with custom naked_body + naked_bsm keeps player assets and skips konami_shorts even if enabled.
-        let p_plan = resolve_shirtless_assets_with(7511, ShirtlessMode::Naked, 3, true, |p| {
+        // Player with custom naked_body.fmdl + player_konami_shorts = None keeps match shorts.
+        let p_plan = resolve_shirtless_assets_with(7511, ShirtlessMode::Naked, 3, true, None, |p| {
             present.contains(p)
         });
         assert_eq!(
@@ -881,17 +895,53 @@ mod tests {
         assert!(!p_plan.use_konami_shorts);
         assert_eq!(p_plan.source, "player");
 
-        // Player without custom folder falls back cleanly to global skin-toned paths.
-        let g_plan = resolve_shirtless_assets_with(99999, ShirtlessMode::Naked, 3, true, |p| {
+        // Case 2: custom player model + preserve_konami_shorts = 1 in body.ini uses isolated shorts.
+        let p_forced = resolve_shirtless_assets_with(7511, ShirtlessMode::Naked, 3, true, Some(true), |p| {
             present.contains(p)
         });
-        assert_eq!(g_plan.model_path.as_deref(), Some(PATH_SHIRTLESS_BODY));
-        assert!(g_plan.use_konami_shorts);
-        assert_eq!(g_plan.source, "global");
+        assert!(p_forced.use_konami_shorts);
+
+        // Case 1a: global naked model + player_konami_shorts = None uses isolated shorts.
+        let g_naked = resolve_shirtless_assets_with(99999, ShirtlessMode::Naked, 3, true, None, |p| {
+            present.contains(p)
+        });
+        assert_eq!(g_naked.model_path.as_deref(), Some(PATH_SHIRTLESS_BODY));
+        assert!(g_naked.use_konami_shorts);
+        assert_eq!(g_naked.source, "global");
+
+        // Case 1b: global undershirt model + player_konami_shorts = None uses isolated shorts.
+        let g_under = resolve_shirtless_assets_with(99999, ShirtlessMode::Undershirt, 3, true, None, |p| {
+            present.contains(p)
+        });
+        assert_eq!(g_under.model_path.as_deref(), Some(PATH_UNDERSHIRT_BODY));
+        assert!(g_under.use_konami_shorts);
+        assert_eq!(g_under.source, "global");
+
+        // Case 1c: player with custom torso texture ONLY still loads global shirtless_body.fmdl -> isolated shorts.
+        present.insert("/Assets/pes16/model/character/face/real/88888/sourceimages/naked_bsm.ftex".into());
+        let tex_only = resolve_shirtless_assets_with(88888, ShirtlessMode::Naked, 3, true, None, |p| {
+            present.contains(p)
+        });
+        assert_eq!(tex_only.model_path.as_deref(), Some(PATH_SHIRTLESS_BODY));
+        assert!(tex_only.use_konami_shorts);
+        assert_eq!(tex_only.source, "player");
+
+        // Explicit preserve_konami_shorts = 0 opts out even on global model.
+        let opt_out = resolve_shirtless_assets_with(99999, ShirtlessMode::Naked, 3, true, Some(false), |p| {
+            present.contains(p)
+        });
+        assert!(!opt_out.use_konami_shorts);
+
+        // Missing pants_001.fmdl never enables isolated shorts.
+        present.remove(PATH_KONAMI_SHORTS_PROBE);
+        let no_shorts_pack = resolve_shirtless_assets_with(99999, ShirtlessMode::Naked, 3, true, None, |p| {
+            present.contains(p)
+        });
+        assert!(!no_shorts_pack.use_konami_shorts);
 
         // Missing LiveCPK assets cleanly yield vanilla None fallbacks.
         present.clear();
-        let v_plan = resolve_shirtless_assets_with(99999, ShirtlessMode::Naked, 3, true, |p| {
+        let v_plan = resolve_shirtless_assets_with(99999, ShirtlessMode::Naked, 3, true, None, |p| {
             present.contains(p)
         });
         assert_eq!(v_plan.model_path, None);
@@ -916,9 +966,9 @@ mod tests {
             r"Asset\model\character\face\real\7511\body.ini",
             disk_ini,
         );
-        mock.set_ini(disk_ini, "shirtless", "mode", "undershirt");
+        mock.set_ini(disk_ini, "shirtless", "mode", "undershirt ; comment");
         mock.set_ini(disk_ini, "shirtless", "skin_tone", "4");
-        mock.set_ini(disk_ini, "shirtless", "konami_shorts", "0");
+        mock.set_ini(disk_ini, "shirtless", "preserve_konami_shorts", "1 ; keep isolated shorts");
 
         let disk_alias = r"C:\LiveCPK\Asset\model\character\face\real\12345\body.ini";
         mock.set_livecpk(
@@ -926,6 +976,7 @@ mod tests {
             disk_alias,
         );
         mock.set_ini(disk_alias, "shirtless", "skin", "5");
+        mock.set_ini(disk_alias, "shirtless", "perserve_konami_shorts", "0");
         mock.set_ini(disk_alias, "shirtless", "neymar_native", "no");
 
         let disk_invalid = r"C:\LiveCPK\Asset\model\character\face\real\99999\body.ini";
@@ -1000,11 +1051,12 @@ mod tests {
         assert!(body_ini.present);
         assert_eq!(body_ini.mode, Some(ShirtlessMode::Undershirt));
         assert_eq!(body_ini.skin_tone, Some(4));
-        assert_eq!(body_ini.konami_shorts, Some(false));
+        assert_eq!(body_ini.konami_shorts, Some(true));
 
         let alias_ini = resolve_player_body_ini(host, 12345);
         assert!(alias_ini.present);
         assert_eq!(alias_ini.skin_tone, Some(5));
+        assert_eq!(alias_ini.konami_shorts, Some(false));
         assert_eq!(alias_ini.neymar_native, Some(false));
 
         let invalid_ini = resolve_player_body_ini(host, 99999);

@@ -155,7 +155,7 @@ unsafe fn init_plugin_inner(host_ptr: *const OreHostApi) -> u8 {
     let (cfg, cfg_path) = config::load_config(cfg_ext);
     if let Some(path) = &cfg_path {
         host.log_info(&format!(
-            "body_hook: loaded config `{}` (fmdl={}, boots={}, glove={}, thigh_bsm={}, head_bsm={}, shirtless={}, mode={}, verbose={})",
+            "body_hook: loaded config `{}` (fmdl={}, boots={}, glove={}, thigh_bsm={}, head_bsm={}, shirtless={}, mode={}, konami_shorts={}, verbose={})",
             path.display(),
             cfg.fmdl_loader,
             cfg.boots_loader,
@@ -164,11 +164,12 @@ unsafe fn init_plugin_inner(host_ptr: *const OreHostApi) -> u8 {
             cfg.head_bsm,
             cfg.shirtless_celebration,
             cfg.shirtless_mode.as_str(),
+            cfg.shirtless_konami_shorts,
             cfg.verbose,
         ));
     } else {
         host.log_info(
-            "body_hook: no body_hook.ini found; using defaults (fmdl=true, boots=true, glove=true, thigh_bsm=true, head_bsm=true, shirtless=true, mode=naked, verbose=false)",
+            "body_hook: no body_hook.ini found; using defaults (fmdl=true, boots=true, glove=true, thigh_bsm=true, head_bsm=true, shirtless=true, mode=naked, konami_shorts=true, verbose=false)",
         );
     }
 

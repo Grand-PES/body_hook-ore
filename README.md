@@ -58,14 +58,17 @@ head_bsm = 1
 shirtless_celebration = 1
 shirtless_mode = naked          ; naked | undershirt | random
 shirtless_neymar_native = 1     ; preserve Neymar (40352) native chain unless face/real/40352/ has shirtless files
-shirtless_konami_shorts = 0     ; keep 0 to preserve custom kits, thighs, and leg tattoos
+shirtless_konami_shorts = 1     ; 1 = use isolated parts/shirtless/shorts when global naked/undershirt body loads (0 = keep body-mod match shorts)
 verbose = 0
 ; bsm_loader = 1                ; optional alias setting both thigh_bsm and head_bsm
 ```
 
 ## Shirtless Celebrations & Unified `face/real/<id>/` Layout
 
-`body_hook` unlocks R3 shirtless goal celebrations across both Steam `PES2021.exe` and `FL_2027.exe`, reads each scorer's live skin tone `1..6` directly from the game's appearance state, and **preserves lower-body meshes and `thigh_bsm.ftex` leg tattoos** during celebrations.
+`body_hook` unlocks R3 shirtless goal celebrations across both Steam `PES2021.exe` and `FL_2027.exe`, reads each scorer's live skin tone `1..6` directly from the game's appearance state, **preserves `thigh_bsm.ftex` leg tattoos**, and ships isolated shorts (`Asset\model\character\parts\shirtless\shorts\#Win\pants_{001..016}.fmdl`) inside [`livecpk/shirtless/`](livecpk/shirtless/README.md) away from normal match `uniform/nocloth/` shorts. Those isolated shorts activate in two cases:
+
+1. A **global shirtless model** (`naked` or `undershirt`) was loaded for the scorer and `shirtless_konami_shorts = 1` (default).
+2. A player's `body.ini` explicitly sets `preserve_konami_shorts = 1` (even when using a custom per-player `face/real/<id>/` shirtless model).
 
 Creators can drop shirtless assets straight into the player's normal `face/real/<id>/` folder alongside face, arms, thighs, and kit files:
 
@@ -87,10 +90,10 @@ Optional per-player `Asset\model\character\face\real\<id>\body.ini` is resolved 
 
 ```ini
 [shirtless]
-mode = naked          ; optional: force naked | undershirt | random
-skin_tone = 3         ; optional: force 1..6 (overrides live engine tone)
-konami_shorts = 0     ; optional: override global shirtless_konami_shorts
-neymar_native = 1     ; optional: force/bypass native chain for ID 40352
+mode = naked                     ; optional: force naked | undershirt | random
+skin_tone = 3                    ; optional: force 1..6 (overrides live engine tone)
+preserve_konami_shorts = 1       ; optional: force isolated parts/shirtless/shorts (or 0 to opt out)
+neymar_native = 1                ; optional: force/bypass native chain for ID 40352
 ```
 
 When a player folder does not supply shirtless files, `body_hook` falls back via `game_file_exists` to global `Asset\model\character\parts\{naked,torso,undershirt}\` using the scorer's live skin tone `1..6`, and safely to vanilla PES2021 if shared shirtless assets are not installed.
