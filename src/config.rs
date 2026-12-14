@@ -56,9 +56,7 @@ pub struct PluginConfig {
     pub shirtless_celebration: bool,
     /// Default shirtless celebration mode (`naked`, `undershirt`, or `random`).
     pub shirtless_mode: ShirtlessMode,
-    /// Preserve Neymar (`40352`) native celebration unless custom files exist in `face/real/40352/`.
-    pub shirtless_neymar_native: bool,
-    /// Opt-in Konami `pants.fmdl` fallback during shirtless celebration (disabled by default to preserve leg tattoos).
+    /// Opt-in Konami `pants.fmdl` + isolated lower-body fallback during shirtless celebrations.
     pub shirtless_konami_shorts: bool,
     /// Log redirected asset paths at INFO level without enabling sider's global debug bitmask.
     pub verbose: bool,
@@ -74,7 +72,6 @@ impl Default for PluginConfig {
             head_bsm: true,
             shirtless_celebration: true,
             shirtless_mode: ShirtlessMode::Naked,
-            shirtless_neymar_native: true,
             shirtless_konami_shorts: true,
             verbose: false,
         }
@@ -142,9 +139,6 @@ fn load_config_at(cfg_ext: ConfigExtRef<'_>, ini_spec: &str) -> (PluginConfig, O
     if let Some(v) = read_raw("shirtless_mode").and_then(|s| ShirtlessMode::parse(&s)) {
         cfg.shirtless_mode = v;
     }
-    if let Some(v) = read_raw("shirtless_neymar_native").and_then(|s| parse_bool(&s)) {
-        cfg.shirtless_neymar_native = v;
-    }
     if let Some(v) = read_raw("shirtless_konami_shorts")
         .or_else(|| read_raw("shirtless_preserve_konami_shorts"))
         .and_then(|s| parse_bool(&s))
@@ -183,7 +177,6 @@ mod tests {
         assert!(cfg.head_bsm);
         assert!(cfg.shirtless_celebration);
         assert_eq!(cfg.shirtless_mode, ShirtlessMode::Naked);
-        assert!(cfg.shirtless_neymar_native);
         assert!(cfg.shirtless_konami_shorts);
         assert!(!cfg.verbose);
     }
@@ -198,7 +191,6 @@ mod tests {
         mock.set_ini("body_hook.ini", "body_hook", "head_bsm", "yes");
         mock.set_ini("body_hook.ini", "body_hook", "shirtless_celebration", "1");
         mock.set_ini("body_hook.ini", "body_hook", "shirtless_mode", "undershirt");
-        mock.set_ini("body_hook.ini", "body_hook", "shirtless_neymar_native", "no");
         mock.set_ini("body_hook.ini", "body_hook", "shirtless_konami_shorts", "0");
         mock.set_ini("body_hook.ini", "body_hook", "verbose", "true");
 
@@ -215,7 +207,6 @@ mod tests {
         assert!(cfg.head_bsm);
         assert!(cfg.shirtless_celebration);
         assert_eq!(cfg.shirtless_mode, ShirtlessMode::Undershirt);
-        assert!(!cfg.shirtless_neymar_native);
         assert!(!cfg.shirtless_konami_shorts);
         assert!(cfg.verbose);
     }

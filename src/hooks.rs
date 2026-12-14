@@ -466,11 +466,21 @@ pub fn resolve_part4_dir() -> String {
 }
 
 pub extern "system" fn cb_fmdl_part4(out_res: u64, part_hash: u64) {
+    if out_res == 0 {
+        return;
+    }
     let Some(part_name) = lookup_part_name(part_hash) else {
         return;
     };
     let dir = resolve_part4_dir();
-    if dir.is_empty() || out_res == 0 {
+    if let Some(lower_path) = crate::shirtless::take_lower_override_path(part_name, &dir) {
+        let nul = to_nul_bytes(&lower_path);
+        if game_load_fmdl_if_exists(&nul, out_res) {
+            game::debug_log(&format!("body_hook: shirtless lower loaded `{lower_path}`"));
+            return;
+        }
+    }
+    if dir.is_empty() {
         return;
     }
     let candidate = format!("{dir}{part_name}.fmdl");
@@ -487,9 +497,14 @@ pub extern "system" fn cb_fmdl_part5_thigh(out_res: u64, part_hash: u64, obj: u6
     let Some(part_name) = lookup_part_name(part_hash) else {
         return;
     };
-    let Some(face_dir) = get_thigh_cache(obj) else {
-        return;
-    };
+    let face_dir = get_thigh_cache(obj).unwrap_or_default();
+    if let Some(lower_path) = crate::shirtless::take_lower_override_path(part_name, &face_dir) {
+        let nul = to_nul_bytes(&lower_path);
+        if game_load_fmdl_if_exists(&nul, out_res) {
+            game::debug_log(&format!("body_hook: shirtless thigh loaded `{lower_path}`"));
+            return;
+        }
+    }
     if face_dir.is_empty() {
         return;
     }

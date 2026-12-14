@@ -19,7 +19,6 @@ use std::sync::{Mutex, OnceLock};
 
 const MAX_INI_CACHE_ENTRIES: usize = 512;
 const MAX_TEX_CACHE_ENTRIES: usize = 128;
-const NEYMAR_PLAYER_ID: u32 = 40352;
 const SHIRTLESS_CASE_MIN: u8 = 0x0E;
 const SHIRTLESS_CASE_MAX: u8 = 0x11;
 const MAT_ARM_HASH: u32 = 0x5794_8546;
@@ -30,6 +29,7 @@ const PATH_UNDERSHIRT_BODY: &str = "/Assets/pes16/model/character/parts/undershi
 const PATH_UNDERSHIRT_TEX: &str = "/Assets/pes16/model/character/parts/undershirt/sourceimages/undershirt_bsm.ftex";
 const PATH_KONAMI_SHORTS: &str = "/Assets/pes16/model/character/parts/shirtless/shorts/pants.fmdl";
 const PATH_KONAMI_SHORTS_PROBE: &str = "/Assets/pes16/model/character/parts/shirtless/shorts/pants_001.fmdl";
+const LOWER_PARTS_PREFIX: &str = "/Assets/pes16/model/character/parts/shirtless/lower/";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlayerBodyIni {
@@ -37,7 +37,6 @@ pub struct PlayerBodyIni {
     pub mode: Option<ShirtlessMode>,
     pub skin_tone: Option<u8>,
     pub konami_shorts: Option<bool>,
-    pub neymar_native: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +52,6 @@ pub struct ShirtlessSettings {
     pub enabled: bool,
     pub default_mode: ShirtlessMode,
     pub lua_mode_override: Option<ShirtlessMode>,
-    pub neymar_native: bool,
     pub konami_shorts: bool,
 }
 
@@ -113,6 +111,7 @@ struct ShirtlessState {
     active_tone: Option<u8>,
     active_torso_bsm_path: Option<String>,
     konami_shorts_pending: bool,
+    lower_override_player: Option<u32>,
     random_flip: bool,
     last: Option<LastCelebration>,
     model_buf: PinnedPathBuf,
@@ -131,7 +130,6 @@ impl ShirtlessState {
                 enabled: cfg.shirtless_celebration && addrs.is_some(),
                 default_mode: cfg.shirtless_mode,
                 lua_mode_override: None,
-                neymar_native: cfg.shirtless_neymar_native,
                 konami_shorts: cfg.shirtless_konami_shorts,
             },
             backup: None,
@@ -139,6 +137,7 @@ impl ShirtlessState {
             active_tone: None,
             active_torso_bsm_path: None,
             konami_shorts_pending: false,
+            lower_override_player: None,
             random_flip: false,
             last: None,
             model_buf: PinnedPathBuf::new(None),
@@ -242,15 +241,11 @@ fn resolve_player_body_ini(host: HostRef<'_>, player_id: u32) -> PlayerBodyIni {
                 .or_else(|| cfg.read_ini_str(&disk, BODY_INI_SECTION, "perserve_konami_shorts"))
                 .or_else(|| cfg.read_ini_str(&disk, BODY_INI_SECTION, "konami_shorts"))
                 .and_then(|s| parse_bool(&s));
-            let neymar_native = cfg
-                .read_ini_str(&disk, BODY_INI_SECTION, "neymar_native")
-                .and_then(|s| parse_bool(&s));
             Some(PlayerBodyIni {
                 present: true,
                 mode,
                 skin_tone,
                 konami_shorts,
-                neymar_native,
             })
         })
         .unwrap_or_default();
@@ -437,20 +432,63 @@ fn game_virtual_exists(path: &str) -> bool {
     game_file_exists(&nul)
 }
 
-fn neymar_has_custom_override(player_id: u32, body_ini: &PlayerBodyIni) -> bool {
-    if body_ini.mode.is_some() || body_ini.skin_tone.is_some() {
-        return true;
+fn is_shirtless_lower_part(part_name: &str) -> bool {
+    matches!(
+        part_name,
+        "pants_in_sub"
+            | "pants_out_sub"
+            | "pants_out_sub_tight"
+            | "pants_out_inner_sub"
+            | "socks_long"
+            | "socks_middle"
+            | "socks_noguard"
+            | "socks_short"
+            | "thigh_long"
+            | "thigh_middle"
+            | "thigh_short"
+            | "thigh_long_classic"
+            | "thigh_middle_classic"
+            | "thigh_short_classic"
+            | "tights_long"
+            | "tights_middle"
+            | "tights_short"
+    )
+}
+
+/// Extracts a numeric player ID from a `/face/real/<id>/` directory path, if present.
+pub fn extract_face_real_player_id(face_dir: &str) -> Option<u32> {
+    let norm = face_dir.replace('\\', "/").to_ascii_lowercase();
+    let idx = norm.find("/face/real/")?;
+    let rest = &norm[idx + "/face/real/".len()..];
+    let seg = rest.split('/').next()?;
+    if seg.is_empty() || !seg.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
-    let dir = format!("/Assets/pes16/model/character/face/real/{player_id}/");
-    [
-        format!("{dir}naked_body.fmdl"),
-        format!("{dir}undershirt.fmdl"),
-        format!("{dir}sourceimages/naked_bsm.ftex"),
-        format!("{dir}sourceimages/undershirt_bsm.ftex"),
-        format!("{dir}sourceimages/torso_bsm.ftex"),
-    ]
-    .iter()
-    .any(|p| game_virtual_exists(p))
+    seg.parse().ok()
+}
+
+/// Returns the isolated lower-body path when a shirtless event's shorts override is active for
+/// `face_dir`, closing the window on player mismatch or once the final thigh/tights mesh loads.
+pub fn take_lower_override_path(part_name: &str, face_dir: &str) -> Option<String> {
+    if !is_shirtless_active() || !is_shirtless_lower_part(part_name) {
+        return None;
+    }
+    if face_dir.to_ascii_lowercase().contains("referee") {
+        return None;
+    }
+    let mut guard = state_slot().lock().ok()?;
+    let st = guard.as_mut()?;
+    let active_pid = st.lower_override_player?;
+    if let Some(other) = extract_face_real_player_id(face_dir)
+        && other != active_pid
+    {
+        st.lower_override_player = None;
+        return None;
+    }
+    if part_name.starts_with("thigh_") || part_name.starts_with("tights_") {
+        st.lower_override_player = None;
+    }
+    Some(format!("{LOWER_PARTS_PREFIX}{part_name}.fmdl"))
 }
 
 fn select_concrete_mode(configured: ShirtlessMode, random_flip: &mut bool) -> ShirtlessMode {
@@ -472,47 +510,10 @@ fn select_concrete_mode(configured: ShirtlessMode, random_flip: &mut bool) -> Sh
 // ---------------------------------------------------------------------------
 
 pub fn handle_capture(c: &mut OreMidContext) {
-    let Some(host) = current_host() else {
-        return;
-    };
-    let Some(player_id) = host.read_u32(c.rbx + 0x0C) else {
-        return;
-    };
-
-    if player_id == NEYMAR_PLAYER_ID {
-        let body_ini = resolve_player_body_ini(host, player_id);
-        let default_neymar_native = state_slot()
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().map(|st| st.settings.neymar_native))
-            .unwrap_or(true);
-        let stay_native = body_ini.neymar_native.unwrap_or(default_neymar_native)
-            && !neymar_has_custom_override(player_id, &body_ini);
-        if stay_native {
-            if let Ok(mut guard) = state_slot().lock()
-                && let Some(st) = guard.as_mut()
-            {
-                if let Some(bk) = &st.backup {
-                    restore_native_slots(host, bk);
-                }
-                st.active_undershirt_branch = false;
-                st.active_tone = None;
-                st.active_torso_bsm_path = None;
-                st.konami_shorts_pending = false;
-                st.last = Some(LastCelebration {
-                    player_id,
-                    skin_tone: 2,
-                    mode: "native",
-                    source: "neymar_native",
-                });
-            }
-            debug_log("body_hook: shirtless Neymar (40352) native celebration preserved");
-            return;
-        }
+    if is_shirtless_active() {
+        // Keep the real scorer ID in `[rbx + 0x0C]` by skipping `mov dword ptr [rbx+0xC], 0x9DA0`.
+        c.flags |= ORE_MIDCTX_SKIP_STOLEN;
     }
-
-    // Keep the real scorer ID in `[rbx + 0x0C]` by skipping `mov dword ptr [rbx+0xC], 0x9DA0`.
-    c.flags |= ORE_MIDCTX_SKIP_STOLEN;
 }
 
 pub fn handle_apply_slots(c: &OreMidContext) {
@@ -548,10 +549,6 @@ pub fn handle_apply_slots(c: &OreMidContext) {
             return;
         };
         if !st.settings.enabled {
-            return;
-        }
-        let ney = body_ini.neymar_native.unwrap_or(st.settings.neymar_native);
-        if player_id == NEYMAR_PLAYER_ID && ney && !neymar_has_custom_override(player_id, &body_ini) {
             return;
         }
         let cfg_mode = body_ini
@@ -605,6 +602,11 @@ pub fn handle_apply_slots(c: &OreMidContext) {
         st.active_tone = Some(skin_tone);
         st.active_torso_bsm_path = plan.torso_bsm_path.clone();
         st.konami_shorts_pending = plan.use_konami_shorts;
+        st.lower_override_player = if plan.use_konami_shorts {
+            Some(player_id)
+        } else {
+            None
+        };
         st.last = Some(LastCelebration {
             player_id,
             skin_tone,
@@ -844,7 +846,6 @@ unsafe extern "C" fn lua_shirtless_reload(ctx: *mut OreLuaCallCtx, _user: *mut c
             let _ = st.ini_cache.drain_values();
             if let Some(cfg) = fresh {
                 st.settings.default_mode = cfg.shirtless_mode;
-                st.settings.neymar_native = cfg.shirtless_neymar_native;
                 st.settings.konami_shorts = cfg.shirtless_konami_shorts;
             }
         }
@@ -979,7 +980,6 @@ mod tests {
         );
         mock.set_ini(disk_alias, "shirtless", "skin", "5");
         mock.set_ini(disk_alias, "shirtless", "perserve_konami_shorts", "0");
-        mock.set_ini(disk_alias, "shirtless", "neymar_native", "no");
 
         let disk_invalid = r"C:\LiveCPK\Asset\model\character\face\real\99999\body.ini";
         mock.set_livecpk(
@@ -1059,7 +1059,75 @@ mod tests {
         assert!(alias_ini.present);
         assert_eq!(alias_ini.skin_tone, Some(5));
         assert_eq!(alias_ini.konami_shorts, Some(false));
-        assert_eq!(alias_ini.neymar_native, Some(false));
+
+        // Verify lower-body override window tracks scorer ID and closes on thigh/mismatch.
+        assert_eq!(
+            extract_face_real_player_id("/Assets/pes16/model/character/face/real/60241/"),
+            Some(60241)
+        );
+        assert_eq!(
+            extract_face_real_player_id("/Assets/pes16/model/character/face/real/referee010/"),
+            None
+        );
+        if let Ok(mut guard) = state_slot().lock()
+            && let Some(st) = guard.as_mut()
+        {
+            st.lower_override_player = Some(60241);
+        }
+        assert_eq!(
+            take_lower_override_path("arm", "/Assets/pes16/model/character/face/real/60241/"),
+            None
+        );
+        assert_eq!(
+            take_lower_override_path(
+                "pants_out_sub",
+                "/Assets/pes16/model/character/face/real/referee010/"
+            ),
+            None
+        );
+        assert_eq!(
+            take_lower_override_path(
+                "pants_out_sub",
+                "/Assets/pes16/model/character/face/real/60241/"
+            )
+            .as_deref(),
+            Some("/Assets/pes16/model/character/parts/shirtless/lower/pants_out_sub.fmdl")
+        );
+        // Base-face player (empty face_dir) still matches while active.
+        assert_eq!(
+            take_lower_override_path("socks_short", "").as_deref(),
+            Some("/Assets/pes16/model/character/parts/shirtless/lower/socks_short.fmdl")
+        );
+        // Thigh closes the window cleanly.
+        assert_eq!(
+            take_lower_override_path(
+                "thigh_short",
+                "/Assets/pes16/model/character/face/real/60241/"
+            )
+            .as_deref(),
+            Some("/Assets/pes16/model/character/parts/shirtless/lower/thigh_short.fmdl")
+        );
+        assert_eq!(
+            take_lower_override_path(
+                "pants_in_sub",
+                "/Assets/pes16/model/character/face/real/60241/"
+            ),
+            None
+        );
+        // Mismatched player ID also closes the window cleanly.
+        if let Ok(mut guard) = state_slot().lock()
+            && let Some(st) = guard.as_mut()
+        {
+            st.lower_override_player = Some(60241);
+        }
+        assert_eq!(
+            take_lower_override_path(
+                "pants_in_sub",
+                "/Assets/pes16/model/character/face/real/7511/"
+            ),
+            None
+        );
+        assert_eq!(take_lower_override_path("pants_in_sub", ""), None);
 
         let invalid_ini = resolve_player_body_ini(host, 99999);
         assert!(invalid_ini.present);
