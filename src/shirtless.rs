@@ -45,6 +45,7 @@ pub struct LastCelebration {
     pub skin_tone: u8,
     pub mode: &'static str,
     pub source: &'static str,
+    pub konami_shorts: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,6 +180,7 @@ pub fn init_shirtless(host: HostRef<'_>, cfg: &PluginConfig, addrs: Option<Shirt
             orig_hand_r_ptr: hr,
         });
     }
+    crate::game::INSTALLED_SHIRTLESS.store(addrs.is_some(), Ordering::Release);
     ACTIVE_FLAG.store(st.settings.enabled, Ordering::Release);
     if let Ok(mut guard) = state_slot().lock() {
         *guard = Some(st);
@@ -612,6 +614,7 @@ pub fn handle_apply_slots(c: &OreMidContext) {
             skin_tone,
             mode: configured_mode.as_str(),
             source: plan.source,
+            konami_shorts: plan.use_konami_shorts,
         });
     }
 
@@ -632,6 +635,7 @@ pub fn handle_part_dispatch(c: &mut OreMidContext) {
     let esi = (c.rsi & 0xFFFF_FFFF) as u32;
     let enter_special = esi == 9
         || (esi == 11
+            && is_shirtless_active()
             && state_slot()
                 .lock()
                 .ok()
@@ -645,6 +649,9 @@ pub fn handle_part_dispatch(c: &mut OreMidContext) {
 }
 
 pub fn handle_material_tone(c: &mut OreMidContext) {
+    if !is_shirtless_active() {
+        return;
+    }
     let esi = (c.rsi & 0xFFFF_FFFF) as u32;
     if esi != 11 {
         return;
@@ -658,6 +665,9 @@ pub fn handle_material_tone(c: &mut OreMidContext) {
 }
 
 pub fn handle_torso_bsm_bind(c: &mut OreMidContext) {
+    if !is_shirtless_active() {
+        return;
+    }
     let esi = (c.rsi & 0xFFFF_FFFF) as u32;
     let mat_hash = (c.rbx & 0xFFFF_FFFF) as u32;
     if esi != 11 || (mat_hash != MAT_ARM_HASH && mat_hash != MAT_TORSO_HASH) {
@@ -700,6 +710,10 @@ pub fn handle_konami_shorts(c: &mut OreMidContext) {
     let Some(addrs) = current_addrs().and_then(|a| a.shirtless) else {
         return;
     };
+    if !is_shirtless_active() {
+        c.rdx = addrs.native_pants_path;
+        return;
+    }
     let mut ptr = addrs.native_pants_path;
     let pending_ptr = state_slot().lock().ok().and_then(|mut g| {
         let st = g.as_mut()?;
@@ -730,6 +744,9 @@ pub fn register_lua_api(host: HostRef<'_>) -> Vec<u64> {
         return Vec::new();
     };
     let entries: &[(&str, ore_plugin_abi::OreLuaFn)] = &[
+        ("body_hook.get_state", lua_body_hook_get_state),
+        ("body_hook.set_feature", lua_body_hook_set_feature),
+        ("body_hook.reload", lua_body_hook_reload),
         ("body_hook.shirtless.set_mode", lua_shirtless_set_mode),
         ("body_hook.shirtless.get_mode", lua_shirtless_get_mode),
         ("body_hook.shirtless.get_last", lua_shirtless_get_last),
@@ -749,11 +766,66 @@ pub fn register_lua_api(host: HostRef<'_>) -> Vec<u64> {
     }
     if !handles.is_empty() {
         host.log_info(&format!(
-            "body_hook: registered {} Lua helper(s) under body_hook.shirtless",
+            "body_hook: registered {} Lua helper(s) under body_hook",
             handles.len()
         ));
     }
     handles
+}
+
+fn apply_shirtless_enabled(enabled: bool) {
+    let installed = crate::game::INSTALLED_SHIRTLESS.load(Ordering::Acquire);
+    let effective = enabled && installed;
+    crate::game::ENABLE_SHIRTLESS.store(enabled, Ordering::Release);
+    ACTIVE_FLAG.store(effective, Ordering::Release);
+    if let Ok(mut guard) = state_slot().lock()
+        && let Some(st) = guard.as_mut()
+    {
+        st.settings.enabled = effective;
+        if !effective {
+            st.konami_shorts_pending = false;
+            st.lower_override_player = None;
+            st.active_undershirt_branch = false;
+            st.active_tone = None;
+            st.active_torso_bsm_path = None;
+            if let (Some(h), Some(bk)) = (current_host(), &st.backup) {
+                restore_native_slots(h, bk);
+            }
+        }
+    }
+}
+
+fn reload_all_settings(host: HostRef<'_>) -> bool {
+    let fresh = host.config_v1().map(reload_config);
+    if let Some(cfg) = fresh {
+        crate::game::apply_runtime_config(&cfg);
+        if !crate::game::INSTALLED_FMDL.load(Ordering::Acquire) {
+            crate::game::ENABLE_FMDL_LOADER.store(false, Ordering::Release);
+        }
+        if !crate::game::INSTALLED_BOOTS.load(Ordering::Acquire) {
+            crate::game::ENABLE_BOOTS_LOADER.store(false, Ordering::Release);
+        }
+        if !crate::game::INSTALLED_GLOVE.load(Ordering::Acquire) {
+            crate::game::ENABLE_GLOVE_LOADER.store(false, Ordering::Release);
+        }
+        if !crate::game::INSTALLED_THIGH_BSM.load(Ordering::Acquire) {
+            crate::game::ENABLE_THIGH_BSM.store(false, Ordering::Release);
+        }
+        if !crate::game::INSTALLED_HEAD_BSM.load(Ordering::Acquire) {
+            crate::game::ENABLE_HEAD_BSM.store(false, Ordering::Release);
+        }
+        apply_shirtless_enabled(cfg.shirtless_celebration);
+    }
+    if let Ok(mut guard) = state_slot().lock()
+        && let Some(st) = guard.as_mut()
+    {
+        let _ = st.ini_cache.drain_values();
+        if let Some(cfg) = fresh {
+            st.settings.default_mode = cfg.shirtless_mode;
+            st.settings.konami_shorts = cfg.shirtless_konami_shorts;
+        }
+    }
+    fresh.is_some()
 }
 
 fn with_lua_call(
@@ -824,6 +896,7 @@ unsafe extern "C" fn lua_shirtless_get_last(ctx: *mut OreLuaCallCtx, _user: *mut
                 call.ret_table_set_i64("skin_tone", i64::from(info.skin_tone));
                 call.ret_table_set_str("mode", info.mode);
                 call.ret_table_set_str("source", info.source);
+                call.ret_table_set_bool("konami_shorts", info.konami_shorts);
             }
         }
         true
@@ -839,17 +912,138 @@ unsafe extern "C" fn lua_shirtless_is_active(ctx: *mut OreLuaCallCtx, _user: *mu
 
 unsafe extern "C" fn lua_shirtless_reload(ctx: *mut OreLuaCallCtx, _user: *mut c_void) -> u8 {
     with_lua_call(ctx, |host, call| {
-        let fresh = host.config_v1().map(reload_config);
-        if let Ok(mut guard) = state_slot().lock()
-            && let Some(st) = guard.as_mut()
-        {
-            let _ = st.ini_cache.drain_values();
-            if let Some(cfg) = fresh {
-                st.settings.default_mode = cfg.shirtless_mode;
-                st.settings.konami_shorts = cfg.shirtless_konami_shorts;
+        call.ret_bool(reload_all_settings(host));
+        true
+    })
+}
+
+unsafe extern "C" fn lua_body_hook_get_state(ctx: *mut OreLuaCallCtx, _user: *mut c_void) -> u8 {
+    with_lua_call(ctx, |_host, call| {
+        let (konami_shorts, shirtless_mode) = state_slot()
+            .lock()
+            .ok()
+            .and_then(|g| {
+                g.as_ref().map(|st| {
+                    (
+                        st.settings.konami_shorts,
+                        st.settings.effective_config_mode().as_str(),
+                    )
+                })
+            })
+            .unwrap_or((false, ShirtlessMode::Naked.as_str()));
+
+        let has_fmdl = crate::game::INSTALLED_FMDL.load(Ordering::Acquire);
+        let has_boots = has_fmdl && crate::game::INSTALLED_BOOTS.load(Ordering::Acquire);
+        let has_glove = has_fmdl && crate::game::INSTALLED_GLOVE.load(Ordering::Acquire);
+        let has_thigh_bsm = crate::game::INSTALLED_THIGH_BSM.load(Ordering::Acquire);
+        let has_head_bsm = crate::game::INSTALLED_HEAD_BSM.load(Ordering::Acquire);
+        let has_shirtless = crate::game::INSTALLED_SHIRTLESS.load(Ordering::Acquire);
+
+        call.ret_table_new();
+        call.ret_table_set_bool(
+            "fmdl_loader",
+            has_fmdl && crate::game::ENABLE_FMDL_LOADER.load(Ordering::Acquire),
+        );
+        call.ret_table_set_bool(
+            "boots_loader",
+            has_boots && crate::game::ENABLE_BOOTS_LOADER.load(Ordering::Acquire),
+        );
+        call.ret_table_set_bool(
+            "glove_loader",
+            has_glove && crate::game::ENABLE_GLOVE_LOADER.load(Ordering::Acquire),
+        );
+        call.ret_table_set_bool(
+            "thigh_bsm",
+            has_thigh_bsm && crate::game::ENABLE_THIGH_BSM.load(Ordering::Acquire),
+        );
+        call.ret_table_set_bool(
+            "head_bsm",
+            has_head_bsm && crate::game::ENABLE_HEAD_BSM.load(Ordering::Acquire),
+        );
+        call.ret_table_set_bool("shirtless", is_shirtless_active());
+        call.ret_table_set_bool("konami_shorts", konami_shorts);
+        call.ret_table_set_bool("verbose", crate::game::VERBOSE_LOG.load(Ordering::Acquire));
+        call.ret_table_set_str("shirtless_mode", shirtless_mode);
+        call.ret_table_set_bool("has_fmdl", has_fmdl);
+        call.ret_table_set_bool("has_boots", has_boots);
+        call.ret_table_set_bool("has_glove", has_glove);
+        call.ret_table_set_bool("has_thigh_bsm", has_thigh_bsm);
+        call.ret_table_set_bool("has_head_bsm", has_head_bsm);
+        call.ret_table_set_bool("has_shirtless", has_shirtless);
+        true
+    })
+}
+
+unsafe extern "C" fn lua_body_hook_set_feature(ctx: *mut OreLuaCallCtx, _user: *mut c_void) -> u8 {
+    with_lua_call(ctx, |_host, call| {
+        let Some(name) = call.arg_str(0) else {
+            call.set_error("body_hook.set_feature expects (string, boolean)");
+            return false;
+        };
+        let Some(enabled) = call.arg_bool(1) else {
+            call.set_error("body_hook.set_feature expects (string, boolean)");
+            return false;
+        };
+        let norm = name.trim().to_ascii_lowercase();
+        let applied = match norm.as_str() {
+            "fmdl_loader" => {
+                let installed = crate::game::INSTALLED_FMDL.load(Ordering::Acquire);
+                crate::game::ENABLE_FMDL_LOADER.store(enabled && installed, Ordering::Release);
+                installed
             }
-        }
-        call.ret_bool(true);
+            "boots_loader" => {
+                let installed = crate::game::INSTALLED_FMDL.load(Ordering::Acquire)
+                    && crate::game::INSTALLED_BOOTS.load(Ordering::Acquire);
+                crate::game::ENABLE_BOOTS_LOADER.store(enabled && installed, Ordering::Release);
+                installed
+            }
+            "glove_loader" => {
+                let installed = crate::game::INSTALLED_FMDL.load(Ordering::Acquire)
+                    && crate::game::INSTALLED_GLOVE.load(Ordering::Acquire);
+                crate::game::ENABLE_GLOVE_LOADER.store(enabled && installed, Ordering::Release);
+                installed
+            }
+            "thigh_bsm" => {
+                let installed = crate::game::INSTALLED_THIGH_BSM.load(Ordering::Acquire);
+                crate::game::ENABLE_THIGH_BSM.store(enabled && installed, Ordering::Release);
+                installed
+            }
+            "head_bsm" => {
+                let installed = crate::game::INSTALLED_HEAD_BSM.load(Ordering::Acquire);
+                crate::game::ENABLE_HEAD_BSM.store(enabled && installed, Ordering::Release);
+                installed
+            }
+            "shirtless" => {
+                let installed = crate::game::INSTALLED_SHIRTLESS.load(Ordering::Acquire);
+                apply_shirtless_enabled(enabled);
+                installed
+            }
+            "konami_shorts" => {
+                let installed = crate::game::INSTALLED_SHIRTLESS.load(Ordering::Acquire);
+                if let Ok(mut guard) = state_slot().lock()
+                    && let Some(st) = guard.as_mut()
+                {
+                    st.settings.konami_shorts = enabled && installed;
+                }
+                installed
+            }
+            "verbose" => {
+                crate::game::VERBOSE_LOG.store(enabled, Ordering::Release);
+                true
+            }
+            _ => {
+                call.set_error("unknown body_hook feature key");
+                return false;
+            }
+        };
+        call.ret_bool(applied);
+        true
+    })
+}
+
+unsafe extern "C" fn lua_body_hook_reload(ctx: *mut OreLuaCallCtx, _user: *mut c_void) -> u8 {
+    with_lua_call(ctx, |host, call| {
+        call.ret_bool(reload_all_settings(host));
         true
     })
 }
@@ -991,7 +1185,22 @@ mod tests {
 
         let host = mock.host_ref();
         init_globals(host.as_raw(), ResolvedAddresses::default(), false);
-        let cfg = PluginConfig::default();
+        let cfg = PluginConfig {
+            fmdl_loader: true,
+            boots_loader: true,
+            glove_loader: false,
+            thigh_bsm: true,
+            head_bsm: false,
+            shirtless_celebration: true,
+            shirtless_konami_shorts: true,
+            ..PluginConfig::default()
+        };
+        crate::game::apply_runtime_config(&cfg);
+        crate::game::INSTALLED_FMDL.store(true, Ordering::Release);
+        crate::game::INSTALLED_BOOTS.store(true, Ordering::Release);
+        crate::game::INSTALLED_GLOVE.store(false, Ordering::Release);
+        crate::game::INSTALLED_THIGH_BSM.store(true, Ordering::Release);
+        crate::game::INSTALLED_HEAD_BSM.store(false, Ordering::Release);
         let addrs = ShirtlessAddresses {
             model_slot_11: base,
             tex_slot_11: base + 0x08,
@@ -1001,7 +1210,67 @@ mod tests {
         };
         init_shirtless(host, &cfg, Some(addrs));
         let handles = register_lua_api(host);
-        assert_eq!(handles.len(), 5);
+        assert_eq!(handles.len(), 8);
+
+        // Verify `body_hook.get_state()`, `body_hook.set_feature(...)`, and `body_hook.reload()`.
+        let state_res = mock.call_lua_fn("body_hook.get_state", &[]).expect("get_state");
+        let MockLuaValue::Table(tbl) = state_res else {
+            panic!("expected table from body_hook.get_state");
+        };
+        let field = |key: &str| tbl.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        assert_eq!(field("fmdl_loader"), Some(&MockLuaValue::Bool(true)));
+        assert_eq!(field("boots_loader"), Some(&MockLuaValue::Bool(true)));
+        assert_eq!(field("glove_loader"), Some(&MockLuaValue::Bool(false)));
+        assert_eq!(field("thigh_bsm"), Some(&MockLuaValue::Bool(true)));
+        assert_eq!(field("head_bsm"), Some(&MockLuaValue::Bool(false)));
+        assert_eq!(field("shirtless"), Some(&MockLuaValue::Bool(true)));
+        assert_eq!(field("konami_shorts"), Some(&MockLuaValue::Bool(true)));
+        assert_eq!(field("has_fmdl"), Some(&MockLuaValue::Bool(true)));
+        assert_eq!(field("has_glove"), Some(&MockLuaValue::Bool(false)));
+        assert_eq!(field("has_head_bsm"), Some(&MockLuaValue::Bool(false)));
+        assert_eq!(field("has_shirtless"), Some(&MockLuaValue::Bool(true)));
+        assert_eq!(
+            field("shirtless_mode"),
+            Some(&MockLuaValue::Str("naked".into()))
+        );
+
+        assert_eq!(
+            mock.call_lua_fn(
+                "body_hook.set_feature",
+                &[MockLuaValue::Str("fmdl_loader".into()), MockLuaValue::Bool(false)],
+            ),
+            Ok(MockLuaValue::Bool(true))
+        );
+        assert!(!crate::game::ENABLE_FMDL_LOADER.load(Ordering::Acquire));
+        assert_eq!(
+            mock.call_lua_fn(
+                "body_hook.set_feature",
+                &[MockLuaValue::Str("fmdl_loader".into()), MockLuaValue::Bool(true)],
+            ),
+            Ok(MockLuaValue::Bool(true))
+        );
+        assert!(crate::game::ENABLE_FMDL_LOADER.load(Ordering::Acquire));
+
+        // Feature whose hook was not installed at boot returns `false` and stays off.
+        assert_eq!(
+            mock.call_lua_fn(
+                "body_hook.set_feature",
+                &[MockLuaValue::Str("glove_loader".into()), MockLuaValue::Bool(true)],
+            ),
+            Ok(MockLuaValue::Bool(false))
+        );
+        assert!(!crate::game::ENABLE_GLOVE_LOADER.load(Ordering::Acquire));
+        assert!(
+            mock.call_lua_fn(
+                "body_hook.set_feature",
+                &[MockLuaValue::Str("unknown_flag".into()), MockLuaValue::Bool(true)],
+            )
+            .is_err()
+        );
+        assert_eq!(
+            mock.call_lua_fn("body_hook.reload", &[]),
+            Ok(MockLuaValue::Bool(true))
+        );
 
         assert_eq!(
             mock.call_lua_fn("body_hook.shirtless.is_active", &[]),

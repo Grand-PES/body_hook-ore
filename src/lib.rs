@@ -13,8 +13,8 @@ mod shirtless;
 use crate::config::PluginConfig;
 use crate::game::{
     ORIG_BODY_BUILD, ORIG_BODY_RENDER, ORIG_FILL_PLAYER_FILE_PATH, ORIG_HASH_CSTR1,
-    ORIG_HASH_CSTR2, ORIG_SAVE_EDIT_TEAM_ID, ORIG_THIGH_BUILD, clear_host, current_host,
-    init_globals, shutdown_caches,
+    ORIG_HASH_CSTR2, ORIG_SAVE_EDIT_TEAM_ID, ORIG_THIGH_BUILD, apply_runtime_config, clear_host,
+    clear_installed_flags, current_host, init_globals, set_installed_flags, shutdown_caches,
 };
 use crate::patterns::{BsmAddresses, FmdlAddresses, ResolvedAddresses, ShirtlessAddresses, resolve_all};
 use crate::shirtless::{init_shirtless, register_lua_api, shutdown_shirtless};
@@ -176,9 +176,13 @@ unsafe fn init_plugin_inner(host_ptr: *const OreHostApi) -> u8 {
     if !cfg.fmdl_loader && !cfg.thigh_bsm && !cfg.head_bsm && !cfg.shirtless_celebration {
         host.log_info("body_hook: all features disabled in config; standby mode");
         init_globals(host_ptr, ResolvedAddresses::default(), cfg.verbose);
+        apply_runtime_config(&cfg);
+        clear_installed_flags();
         init_shirtless(host, &cfg, None);
+        let mut state = PluginState::new();
+        state.lua_handles = register_lua_api(host);
         if let Ok(mut guard) = PLUGIN_STATE.lock() {
-            *guard = Some(PluginState::new());
+            *guard = Some(state);
         }
         return 1;
     }
@@ -199,13 +203,13 @@ unsafe fn init_plugin_inner(host_ptr: *const OreHostApi) -> u8 {
     };
 
     init_globals(host_ptr, resolved, cfg.verbose);
+    apply_runtime_config(&cfg);
+    set_installed_flags(&resolved);
     init_shirtless(host, &cfg, resolved.shirtless);
 
     match install_all(host, hooks_ext, &cfg, &resolved) {
         Ok(mut state) => {
-            if resolved.shirtless.is_some() {
-                state.lua_handles = register_lua_api(host);
-            }
+            state.lua_handles = register_lua_api(host);
             let total = state.handles.len();
             if let Ok(mut guard) = PLUGIN_STATE.lock() {
                 *guard = Some(state);
@@ -216,6 +220,7 @@ unsafe fn init_plugin_inner(host_ptr: *const OreHostApi) -> u8 {
             1
         }
         Err(err) => {
+            clear_installed_flags();
             shutdown_shirtless(Some(host));
             clear_host();
             host.log_error(&format!(
@@ -236,6 +241,7 @@ pub extern "C" fn ore_plugin_shutdown() {
         {
             state.uninstall_all(host);
         }
+        clear_installed_flags();
         if let Some(h) = host {
             h.log_info("body_hook: shutdown complete");
         }

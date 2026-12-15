@@ -1,17 +1,18 @@
 //! Detours and `OreMidContext` mid-hook callbacks implementing PES2021 body/FMDL/BSM redirection.
 
 use crate::game::{
-    self, BodyEntry, EDIT_MODE, EDIT_TEAM_ID, HashHookGuard, ORIG_BODY_BUILD, ORIG_BODY_RENDER,
-    ORIG_FILL_PLAYER_FILE_PATH, ORIG_HASH_CSTR1, ORIG_HASH_CSTR2, ORIG_SAVE_EDIT_TEAM_ID,
-    ORIG_THIGH_BUILD, PART2_DISP, cache_eye_bsm_handle, current_host, decode_base_face_token,
-    encode_base_face_id, game_file_exists, game_hash_cstr, game_load_fmdl_if_exists,
-    game_load_tex_if_exists, get_body_cache, get_edit_player_id, get_thigh_cache,
-    get_tls_active_body, get_tls_face_dir, get_tls_hand_face_dir, get_tls_player_id,
-    insert_body_cache, insert_thigh_cache, is_in_hash_hook, lookup_naked_hand_name,
-    lookup_part_name, read_cstr, read_face_path_chain, read_part3_path, replace_face_fpk,
-    resolve_player_team_id, rewrite_uniform_nocloth, set_tls_active_body, set_tls_face_dir,
-    set_tls_hand_face_dir, set_tls_player_id, store_tls_boots_cstr, strip_face_fpk_suffix,
-    to_nul_bytes, truncate_at_sourceimages,
+    self, BodyEntry, EDIT_MODE, EDIT_TEAM_ID, ENABLE_BOOTS_LOADER, ENABLE_FMDL_LOADER,
+    ENABLE_GLOVE_LOADER, ENABLE_HEAD_BSM, ENABLE_THIGH_BSM, HashHookGuard, ORIG_BODY_BUILD,
+    ORIG_BODY_RENDER, ORIG_FILL_PLAYER_FILE_PATH, ORIG_HASH_CSTR1, ORIG_HASH_CSTR2,
+    ORIG_SAVE_EDIT_TEAM_ID, ORIG_THIGH_BUILD, PART2_DISP, cache_eye_bsm_handle, current_host,
+    decode_base_face_token, encode_base_face_id, game_file_exists, game_hash_cstr,
+    game_load_fmdl_if_exists, game_load_tex_if_exists, get_body_cache, get_edit_player_id,
+    get_thigh_cache, get_tls_active_body, get_tls_face_dir, get_tls_hand_face_dir,
+    get_tls_player_id, insert_body_cache, insert_thigh_cache, is_in_hash_hook,
+    lookup_naked_hand_name, lookup_part_name, read_cstr, read_face_path_chain, read_part3_path,
+    replace_face_fpk, resolve_player_team_id, rewrite_uniform_nocloth, set_tls_active_body,
+    set_tls_face_dir, set_tls_hand_face_dir, set_tls_player_id, store_tls_boots_cstr,
+    strip_face_fpk_suffix, to_nul_bytes, truncate_at_sourceimages,
 };
 use core::ffi::c_void;
 use core::sync::atomic::Ordering;
@@ -38,6 +39,9 @@ fn guard_hook<R>(name: &'static str, fallback: R, f: impl FnOnce() -> R) -> R {
 // ---------------------------------------------------------------------------
 
 fn try_rewrite_nocloth_hash(orig_path: &str, out_hash: *mut u64) -> bool {
+    if !ENABLE_FMDL_LOADER.load(Ordering::Acquire) {
+        return false;
+    }
     let Some(body) = get_tls_active_body() else {
         return false;
     };
@@ -277,6 +281,9 @@ pub extern "system" fn cb_fmdl_set_edit_mode(enabled: u8) {
 }
 
 pub extern "system" fn cb_fmdl_boots(orig_rdx: u64, rdi: u64) -> u64 {
+    if !ENABLE_FMDL_LOADER.load(Ordering::Acquire) || !ENABLE_BOOTS_LOADER.load(Ordering::Acquire) {
+        return orig_rdx;
+    }
     let Some(host) = current_host() else {
         return orig_rdx;
     };
@@ -313,6 +320,9 @@ pub extern "system" fn cb_fmdl_boots(orig_rdx: u64, rdi: u64) -> u64 {
 }
 
 pub extern "system" fn cb_fmdl_glove(hash_slot: u64, r13: u64, orig_rdx: u64) {
+    if !ENABLE_FMDL_LOADER.load(Ordering::Acquire) || !ENABLE_GLOVE_LOADER.load(Ordering::Acquire) {
+        return;
+    }
     let Some(host) = current_host() else {
         return;
     };
@@ -339,7 +349,7 @@ pub extern "system" fn cb_fmdl_glove(hash_slot: u64, r13: u64, orig_rdx: u64) {
 }
 
 fn try_load_part(out_res: u64, part_hash: u64, dir_override: Option<&str>) {
-    if out_res == 0 {
+    if out_res == 0 || !ENABLE_FMDL_LOADER.load(Ordering::Acquire) {
         return;
     }
     let Some(part_name) = lookup_part_name(part_hash) else {
@@ -384,6 +394,9 @@ pub extern "system" fn cb_fmdl_part1(out_res: u64, r13: u64, rdi: u64) {
 }
 
 pub extern "system" fn cb_fmdl_part2(out_res: u64, r14: u64, rbx: u64, r15: u64) {
+    if !ENABLE_FMDL_LOADER.load(Ordering::Acquire) {
+        return;
+    }
     let Some(host) = current_host() else {
         return;
     };
@@ -407,6 +420,9 @@ pub extern "system" fn cb_fmdl_part2(out_res: u64, r14: u64, rbx: u64, r15: u64)
 }
 
 pub extern "system" fn cb_fmdl_part3(out_res: u64, part_hash: u64, rdi: u64) {
+    if !ENABLE_FMDL_LOADER.load(Ordering::Acquire) {
+        return;
+    }
     let Some(host) = current_host() else {
         return;
     };
@@ -437,6 +453,9 @@ pub extern "system" fn cb_fmdl_hand_cap(r13: u64) {
 }
 
 pub extern "system" fn cb_fmdl_naked_hand(hash_slot: u64) {
+    if !ENABLE_FMDL_LOADER.load(Ordering::Acquire) {
+        return;
+    }
     let Some(host) = current_host() else {
         return;
     };
@@ -480,7 +499,7 @@ pub extern "system" fn cb_fmdl_part4(out_res: u64, part_hash: u64) {
             return;
         }
     }
-    if dir.is_empty() {
+    if !ENABLE_FMDL_LOADER.load(Ordering::Acquire) || dir.is_empty() {
         return;
     }
     let candidate = format!("{dir}{part_name}.fmdl");
@@ -505,7 +524,7 @@ pub extern "system" fn cb_fmdl_part5_thigh(out_res: u64, part_hash: u64, obj: u6
             return;
         }
     }
-    if face_dir.is_empty() {
+    if !ENABLE_FMDL_LOADER.load(Ordering::Acquire) || face_dir.is_empty() {
         return;
     }
     let candidate = format!("{face_dir}{part_name}.fmdl");
@@ -526,6 +545,9 @@ pub fn resolve_thigh_bsm_dir(thigh_obj: u64) -> String {
 }
 
 pub extern "system" fn cb_thigh_bsm(thigh_obj: u64) -> u64 {
+    if !ENABLE_THIGH_BSM.load(Ordering::Acquire) {
+        return 0;
+    }
     let dir = resolve_thigh_bsm_dir(thigh_obj);
     if dir.is_empty() {
         return 0;
@@ -540,6 +562,9 @@ pub extern "system" fn cb_thigh_bsm(thigh_obj: u64) -> u64 {
 }
 
 pub extern "system" fn cb_head_bsm(rbp: u64, slot_addr: u64) {
+    if !ENABLE_HEAD_BSM.load(Ordering::Acquire) {
+        return;
+    }
     let Some(host) = current_host() else {
         return;
     };

@@ -96,30 +96,35 @@ preserve_konami_shorts = 1       ; optional: force isolated parts/shirtless/{sho
 
 When a player folder does not supply shirtless files, `body_hook` falls back via `game_file_exists` to global `Asset\model\character\parts\{naked,torso,undershirt}\` using the scorer's live skin tone `1..6`, and safely to vanilla PES2021 if shared shirtless assets are not installed.
 
-## Lua Script API (`body_hook.shirtless`)
+## Companion Lua Module (`modules/body_hook.lua`)
 
-`body_hook.dll` registers `body_hook.shirtless` directly into every Sider/Ore Lua module environment via `"ore.lua.v1"` (no `ffi` or extra companion Lua modules needed):
+Copy [`modules/body_hook.lua`](modules/body_hook.lua) to `<sider_dir>\modules\body_hook.lua` and enable it in `sider.ini` / `ore.ini`:
 
+```ini
+lua.module = "body_hook.lua"
+```
+
+What the companion module provides:
+
+- **Seasonal auto-switching**: In `season` mode (default), automatically calls `body_hook.shirtless.set_mode("naked")` for Summer matches (`ctx.season == 0`) and `"undershirt"` for Winter matches (`ctx.season == 1`), resetting back to `body_hook.ini`'s default on `context_reset`.
+- **Module INI persistence**: Generates and maintains `<sider_dir>\modules\body_hook.ini` separately from `plugins\body_hook.ini` (`shirtless_mode = season | naked | undershirt | random`).
+- **Live Sider overlay**:
+  - `[9]` / `[0]` (or Gamepad `RS` Up/Down) — select setting
+  - `[-]` / `[+]` (or Gamepad `RS` Left/Right) — cycle `Shirtless Mode` or toggle `body_hook.dll` features live (`Shirtless Celebration`, `Isolated Shorts & Lower`, `FMDL Body Loader`, `Boots Loader`, `Gloves Loader`, `Leg Tattoos`, `Custom Eyes`, `Verbose Logging`). Features disabled at startup in `plugins\body_hook.ini` show `OFF (restart)`
+  - `[8]` — reload `plugins\body_hook.ini` (plus cached per-player `body.ini` entries) and `modules\body_hook.ini` (Sider `Shift+R` module reload also flushes Ore's plugin INI cache automatically)
+
+## Lua Script API (`body_hook` & `body_hook.shirtless`)
+
+`body_hook.dll` registers `body_hook.*` directly into every Sider/Ore Lua module environment via `"ore.lua.v1"`:
+
+- `body_hook.get_state()` — returns `{ fmdl_loader, boots_loader, glove_loader, thigh_bsm, head_bsm, shirtless, konami_shorts, verbose, shirtless_mode, has_fmdl, has_boots, has_glove, has_thigh_bsm, has_head_bsm, has_shirtless }`
+- `body_hook.set_feature(name, enabled)` — toggles `"shirtless"`, `"konami_shorts"`, `"fmdl_loader"`, `"boots_loader"`, `"glove_loader"`, `"thigh_bsm"`, `"head_bsm"`, or `"verbose"` at runtime (returns `false` without enabling if the feature's hooks were not installed at boot)
+- `body_hook.reload()` — clears cached per-player `body.ini` entries and reloads `plugins\body_hook.ini`
 - `body_hook.shirtless.set_mode(mode)` — `"naked"`, `"undershirt"`, `"random"`, or `"default"` (reverts to `body_hook.ini`)
 - `body_hook.shirtless.get_mode()` — returns current configured mode string
-- `body_hook.shirtless.get_last()` — returns `{ player_id, skin_tone, mode, source }` or `nil`
+- `body_hook.shirtless.get_last()` — returns `{ player_id, skin_tone, mode, source, konami_shorts }` or `nil`
 - `body_hook.shirtless.is_active()` — returns boolean
-- `body_hook.shirtless.reload()` — clears cached per-player `body.ini` entries and reloads `body_hook.ini`
-
-Minimal season auto-switch example in a user `.lua` module:
-
-```lua
-local m = {}
-local function on_conditions(ctx)
-    if body_hook and body_hook.shirtless then
-        body_hook.shirtless.set_mode(ctx.season == 1 and "undershirt" or "naked")
-    end
-end
-function m.init(ctx)
-    ctx.register("after_set_conditions", on_conditions)
-end
-return m
-```
+- `body_hook.shirtless.reload()` — alias for `body_hook.reload()`
 
 ## Migrating Legacy V4.2 `ShirtlessCelebration` Packs
 

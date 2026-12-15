@@ -26,6 +26,22 @@ pub static EDIT_MODE: AtomicBool = AtomicBool::new(false);
 pub static EDIT_TEAM_ID: AtomicI32 = AtomicI32::new(-1);
 pub static VERBOSE_LOG: AtomicBool = AtomicBool::new(false);
 
+// Live runtime feature gates (toggled via Lua overlay or `body_hook.reload()`).
+pub static ENABLE_FMDL_LOADER: AtomicBool = AtomicBool::new(true);
+pub static ENABLE_BOOTS_LOADER: AtomicBool = AtomicBool::new(true);
+pub static ENABLE_GLOVE_LOADER: AtomicBool = AtomicBool::new(true);
+pub static ENABLE_THIGH_BSM: AtomicBool = AtomicBool::new(true);
+pub static ENABLE_HEAD_BSM: AtomicBool = AtomicBool::new(true);
+pub static ENABLE_SHIRTLESS: AtomicBool = AtomicBool::new(true);
+
+// Boot-time hook availability flags (requires restart if `false`).
+pub static INSTALLED_FMDL: AtomicBool = AtomicBool::new(false);
+pub static INSTALLED_BOOTS: AtomicBool = AtomicBool::new(false);
+pub static INSTALLED_GLOVE: AtomicBool = AtomicBool::new(false);
+pub static INSTALLED_THIGH_BSM: AtomicBool = AtomicBool::new(false);
+pub static INSTALLED_HEAD_BSM: AtomicBool = AtomicBool::new(false);
+pub static INSTALLED_SHIRTLESS: AtomicBool = AtomicBool::new(false);
+
 // Original trampolines populated by `HostRef::hook_install_into`
 pub static ORIG_HASH_CSTR1: AtomicU64 = AtomicU64::new(0);
 pub static ORIG_HASH_CSTR2: AtomicU64 = AtomicU64::new(0);
@@ -163,6 +179,49 @@ pub fn current_host() -> Option<HostRef<'static>> {
 /// Clears the global [`HostRef`] handle during shutdown.
 pub fn clear_host() {
     let _ = HOST.clear();
+}
+
+/// Applies live-toggleable feature gates and verbose logging from [`crate::config::PluginConfig`].
+pub fn apply_runtime_config(cfg: &crate::config::PluginConfig) {
+    ENABLE_FMDL_LOADER.store(cfg.fmdl_loader, Ordering::Release);
+    ENABLE_BOOTS_LOADER.store(cfg.boots_loader, Ordering::Release);
+    ENABLE_GLOVE_LOADER.store(cfg.glove_loader, Ordering::Release);
+    ENABLE_THIGH_BSM.store(cfg.thigh_bsm, Ordering::Release);
+    ENABLE_HEAD_BSM.store(cfg.head_bsm, Ordering::Release);
+    ENABLE_SHIRTLESS.store(cfg.shirtless_celebration, Ordering::Release);
+    VERBOSE_LOG.store(cfg.verbose, Ordering::Release);
+}
+
+/// Records which feature hook groups were installed at plugin initialization.
+pub fn set_installed_flags(resolved: &ResolvedAddresses) {
+    INSTALLED_FMDL.store(resolved.fmdl.is_some(), Ordering::Release);
+    INSTALLED_BOOTS.store(
+        resolved.fmdl.and_then(|f| f.boots).is_some(),
+        Ordering::Release,
+    );
+    INSTALLED_GLOVE.store(
+        resolved.fmdl.and_then(|f| f.glove).is_some(),
+        Ordering::Release,
+    );
+    INSTALLED_THIGH_BSM.store(
+        resolved.bsm.and_then(|b| b.thigh_bsm_hk).is_some(),
+        Ordering::Release,
+    );
+    INSTALLED_HEAD_BSM.store(
+        resolved.bsm.and_then(|b| b.head_bsm_hk).is_some(),
+        Ordering::Release,
+    );
+    INSTALLED_SHIRTLESS.store(resolved.shirtless.is_some(), Ordering::Release);
+}
+
+/// Resets installed-hook availability flags during shutdown or rollback.
+pub fn clear_installed_flags() {
+    INSTALLED_FMDL.store(false, Ordering::Release);
+    INSTALLED_BOOTS.store(false, Ordering::Release);
+    INSTALLED_GLOVE.store(false, Ordering::Release);
+    INSTALLED_THIGH_BSM.store(false, Ordering::Release);
+    INSTALLED_HEAD_BSM.store(false, Ordering::Release);
+    INSTALLED_SHIRTLESS.store(false, Ordering::Release);
 }
 
 /// Logs path redirection messages when `verbose = 1` or `debug = 8192` is active.
